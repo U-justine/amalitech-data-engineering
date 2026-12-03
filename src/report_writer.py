@@ -1,4 +1,4 @@
-"""Builds the plain-text reports in a simple markdown style."""
+"""Helper for writing the .txt reports."""
 
 from datetime import datetime
 from pathlib import Path
