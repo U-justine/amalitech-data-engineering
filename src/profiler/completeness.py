@@ -6,8 +6,8 @@ from src.utils import is_missing, is_placeholder
 # Section 2: missing values per column (blanks and placeholders like N/A).
 def check_completeness(raw, r, issues):
     n = len(raw)
-    r.section("2. COMPLETENESS (missing values per column)")
-    r.line("  'Blank' = empty or whitespace only. 'Placeholder' = text meaning nothing, e.g. N/A.")
+    r.section("Missing values")
+    r.line("Blank = empty or only spaces. Placeholder = text like N/A.")
     rows = []
     for col in EXPECTED_COLUMNS:
         blank = sum(1 for v in raw[col] if str(v).strip() == "")
@@ -22,5 +22,5 @@ def check_completeness(raw, r, issues):
     cols_with_missing = [row[0] for row in rows if row[3] > 0]
     rows_any_missing = set().union(*[issues[f"missing {c}"] for c in EXPECTED_COLUMNS])
     r.line()
-    r.line(f"  Columns with missing values: {', '.join(cols_with_missing) or 'none'}")
-    r.line(f"  Rows with at least one missing value: {len(rows_any_missing)} ({pct(len(rows_any_missing), n)})")
+    r.line(f"Columns with missing values: {', '.join(cols_with_missing) or 'none'}")
+    r.line(f"Rows with at least one missing value: {len(rows_any_missing)} ({pct(len(rows_any_missing), n)})")

@@ -57,8 +57,9 @@ MAX_AGE_YEARS = 150
 # Text that means "missing" even though the cell isn't blank.
 PLACEHOLDER_VALUES = {"n/a", "na", "null", "none", "nan", "-"}
 
-# Reference date for age and future-date checks, fixed for the whole run.
-RUN_DATE = date.today()
+# Reference date for age and future-date checks: the day the data was extracted.
+# Fixed (not today's date) so every run gives the same results.
+RUN_DATE = date(2026, 12, 2)
 
 # Validation patterns: the whole value must match.
 EMAIL_REGEX = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
@@ -66,8 +67,9 @@ PHONE_STANDARD_REGEX = re.compile(r"^\d{3}-\d{3}-\d{4}$")
 ISO_DATE_REGEX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 INTEGER_REGEX = re.compile(r"^\d+$")
 
-# Letters, optionally joined by a space, ' or - (Mary Ann, O'Brien, Smith-Jones).
-NAME_REGEX = re.compile(r"^[A-Za-z]+(?:[ '\-][A-Za-z]+)*$")
+# Letters (including accented ones like é), optionally joined by a space, ' or -
+# (Mary Ann, O'Brien, Smith-Jones, José).
+NAME_REGEX = re.compile(r"^[^\W\d_]+(?:[ '\-][^\W\d_]+)*$")
 
 # Detection patterns: find PII anywhere in the text, in any common format.
 EMAIL_SEARCH_REGEX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")

@@ -1,4 +1,4 @@
-"""Part 1 - Exploratory data quality analysis of the raw file.
+"""Part 1: finds what is wrong with the raw file.
 
 Each report section lives in its own file in this folder.
 """
@@ -19,7 +19,7 @@ from src.report_writer import Report
 # Run all nine checks in order and write the report. Returns the report and a
 # summary dict that the pipeline uses for its execution report.
 def profile(raw, inferred):
-    r = Report("Data Quality Report", "Part 1 - Exploratory profile of customers_raw.csv")
+    r = Report("Data quality report", "Part 1: profile of the raw file (customers_raw.csv)")
     issues = defaultdict(set)  # issue name -> rows that have it
 
     check_overview(raw, r)
