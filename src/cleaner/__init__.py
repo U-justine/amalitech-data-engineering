@@ -8,10 +8,14 @@ from src.cleaner.income import fix_income
 from src.cleaner.log import CleaningLog
 from src.cleaner.names import fix_names
 from src.cleaner.phones import fix_phones
+from src.cleaner.rejected import rejected_rows
 from src.cleaner.report import cleaning_report
 from src.cleaner.status import fix_status
 from src.cleaner.whitespace import trim_values
 from src.config import ADDRESS_MAX_LEN, ADDRESS_MIN_LEN
+
+# What other files can import from this folder. pipeline.py uses all three.
+__all__ = ["clean", "cleaning_report", "rejected_rows"]
 
 # The cleaning steps, run in this order: (name, what it does, function).
 STEPS = [

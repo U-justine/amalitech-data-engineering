@@ -7,6 +7,12 @@ from src.report_writer import Report, pct
 def cleaning_report(raw, cleaned, log, raw_results, clean_results):
     r = Report("Cleaning log", "Part 4: changes made to produce customers_cleaned.csv")
 
+    r.section("Strategy")
+    r.bullet("Fix a value when the right answer is clear: spaces, phone and date formats, name case, status spelling.")
+    r.bullet("Recover a value from another column when possible: ids and names from the email.")
+    r.bullet("Blank a value that is wrong and can't be fixed, instead of guessing it.")
+    r.bullet("Keep every row (only a row with no id at all is dropped). Each changed row gets a dq_flags note and needs_review = True.")
+
     r.section("Steps")
     rows = []
     for number, (name, description, count) in enumerate(log.steps, start=1):
@@ -21,6 +27,7 @@ def cleaning_report(raw, cleaned, log, raw_results, clean_results):
     r.kv("Values changed or removed", len(log.changes))
     r.kv("Rows flagged needs_review", f"{flagged} ({pct(flagged, len(cleaned))})")
     r.kv("Rows with no issues", f"{len(cleaned) - flagged} ({pct(len(cleaned) - flagged, len(cleaned))})")
+    r.kv("Flagged rows as they arrived", "customers_rejected.csv")
     for line, cid, reason in log.dropped:
         r.bullet(f"dropped line {line} (id {cid}): {reason}")
 

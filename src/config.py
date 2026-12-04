@@ -1,4 +1,4 @@
-"""All paths, schema, rules and regex patterns live here, so each one changes in one place."""
+"""Settings used by the whole project: paths, columns, limits and patterns."""
 import re
 from datetime import date
 from pathlib import Path
@@ -14,6 +14,7 @@ LOGS_DIR = BASE_DIR / "logs"
 RAW_FILE = DATA_RAW / "customers_raw.csv"
 CLEANED_FILE = DATA_PROCESSED / "customers_cleaned.csv"
 MASKED_FILE = DATA_PROCESSED / "customers_masked.csv"
+REJECTED_FILE = DATA_PROCESSED / "customers_rejected.csv"
 
 # Report filenames, keyed by short names used in the code.
 REPORT_FILES = {
