@@ -169,8 +169,24 @@ def breach_impact(cleaned, r):
     r.kv("Individuals exposed", len(cleaned))
     r.kv("US states represented", f"{len(states)} ({', '.join(sorted(states))})")
     r.kv("California residents", states.get("CA", 0))
-    r.line()
-    r.line("Impact analysis and recommendations: see reflection.md.")
+    # Count what a thief could use straight away.
+    n = len(cleaned)
+    contact = sum(1 for i in cleaned.index if has(cleaned, i, "email") or has(cleaned, i, "phone"))
+    dob = sum(1 for i in cleaned.index if has(cleaned, i, "date_of_birth"))
+    income = sum(1 for i in cleaned.index if has(cleaned, i, "income"))
+
+    r.sub("What a leak would expose")
+    r.bullet(f"{contact} of {n} people can be contacted by email or phone, so phishing and scam calls are easy.")
+    r.bullet(f"{dob} people have a date of birth on file, a common answer to identity checks.")
+    r.bullet(f"{income} people have an income on file, so attackers can pick the richest targets.")
+    r.bullet("Name, DOB and address together are enough to open accounts in someone else's name.")
+    r.bullet("Residents of several states are affected, so breach notice laws (for example California's) apply.")
+
+    r.sub("What to do")
+    r.bullet("Share only customers_masked.csv outside the data team.")
+    r.bullet("Keep the raw and cleaned files encrypted and limit who can open them.")
+    r.bullet("Delete fields that no one uses, such as full DOB when only age is needed.")
+    r.bullet("More detail is in reflection.md.")
     return len(states)
 
 
