@@ -1,0 +1,209 @@
+# Validation results
+Part 3: rule checks before and after cleaning
+Run: 2026-12-04 16:08
+
+## Rules
+| column         | rule                  | passes when                                           |
+|---|---|---|
+| customer_id    | is_integer            | whole number                                          |
+| customer_id    | positive              | greater than 0                                        |
+| customer_id    | unique                | no other row has the same id                          |
+| first_name     | length_2_50           | 2-50 characters                                       |
+| first_name     | alphabetic            | letters only (space, ' and - allowed between letters) |
+| last_name      | length_2_50           | 2-50 characters                                       |
+| last_name      | alphabetic            | letters only (space, ' and - allowed between letters) |
+| email          | valid_format          | something@domain.tld                                  |
+| phone          | format_XXX-XXX-XXXX   | normalized XXX-XXX-XXXX                               |
+| date_of_birth  | valid_date_YYYY-MM-DD | real date in YYYY-MM-DD                               |
+| date_of_birth  | not_in_future         | on or before 2026-12-02                               |
+| date_of_birth  | age_<=_150            | age 150 or less                                       |
+| address        | length_10_200         | 10-200 characters                                     |
+| income         | numeric               | parses as a number                                    |
+| income         | non_negative          | >= 0                                                  |
+| income         | max_10M               | <= 10,000,000                                         |
+| account_status | allowed_value         | one of: active, inactive, suspended                   |
+| created_date   | valid_date_YYYY-MM-DD | real date in YYYY-MM-DD                               |
+| created_date   | not_in_future         | on or before 2026-12-02                               |
+| (every column) | not_empty             | value present (blank or N/A fails)                    |
+
+## Raw data
+- Rows checked: 220
+- Total rule failures: 101
+- Rows with >= 1 failure: 92 (41.8%)
+- Rows passing every rule: 128 (58.2%)
+- Result: FAIL
+
+| column         | rule                  | failures |
+|---|---|---|
+| account_status | allowed_value         | 12       |
+| address        | length_10_200         | 3        |
+| address        | not_empty             | 5        |
+| created_date   | not_in_future         | 1        |
+| created_date   | valid_date_YYYY-MM-DD | 4        |
+| customer_id    | unique                | 8        |
+| date_of_birth  | age_<=_150            | 4        |
+| date_of_birth  | not_in_future         | 4        |
+| date_of_birth  | valid_date_YYYY-MM-DD | 8        |
+| email          | not_empty             | 4        |
+| email          | valid_format          | 4        |
+| first_name     | alphabetic            | 4        |
+| first_name     | length_2_50           | 4        |
+| first_name     | not_empty             | 4        |
+| income         | max_10M               | 4        |
+| income         | non_negative          | 4        |
+| income         | not_empty             | 4        |
+| last_name      | alphabetic            | 8        |
+| phone          | format_XXX-XXX-XXXX   | 8        |
+| phone          | not_empty             | 4        |
+
+## Raw data: every failure
+| line | customer_id | column         | rule                  | value                                            |
+|---|---|---|---|---|
+| 32   | 31          | customer_id    | unique                | 31                                               |
+| 58   | 57          | customer_id    | unique                | 57                                               |
+| 62   | 61          | customer_id    | unique                | 61                                               |
+| 65   | 64          | customer_id    | unique                | 64                                               |
+| 134  | 133         | last_name      | alphabetic            | O'Br13n                                          |
+| 135  | 134         | address        | length_10_200         | 1 A St                                           |
+| 136  | 135         | created_date   | valid_date_YYYY-MM-DD | 13/40/2026                                       |
+| 137  | 136         | income         | not_empty             |                                                  |
+| 138  | 137         | phone          | not_empty             |                                                  |
+| 139  | 138         | address        | not_empty             |                                                  |
+| 140  | 139         | phone          | format_XXX-XXX-XXXX   | 12345                                            |
+| 141  | 140         | income         | max_10M               | 48585388.93                                      |
+| 142  | 141         | phone          | not_empty             |                                                  |
+| 143  | 142         | date_of_birth  | age_<=_150            | 1838-02-28                                       |
+| 144  | 143         | income         | non_negative          | -15292.13                                        |
+| 145  | 144         | account_status | allowed_value         | SUSPENDED                                        |
+| 146  | 145         | account_status | allowed_value         | closed                                           |
+| 147  | 146         | income         | non_negative          | -27260.3                                         |
+| 148  | 147         | first_name     | length_2_50           | MaximilianusMaximilianusMaximilianusMaximilia... |
+| 149  | 148         | date_of_birth  | valid_date_YYYY-MM-DD | 2024-02-30                                       |
+| 150  | 149         | email          | valid_format          | missing.domain@                                  |
+| 151  | 150         | date_of_birth  | valid_date_YYYY-MM-DD | March 25, 1972                                   |
+| 152  | 151         | date_of_birth  | age_<=_150            | 1859-02-26                                       |
+| 153  | 152         | date_of_birth  | valid_date_YYYY-MM-DD | 1990-13-05                                       |
+| 154  | 153         | date_of_birth  | age_<=_150            | 1839-02-06                                       |
+| 155  | 154         | date_of_birth  | age_<=_150            | 1868-01-07                                       |
+| 156  | 155         | email          | valid_format          | @nodomain.com                                    |
+| 157  | 156         | first_name     | not_empty             |                                                  |
+| 158  | 157         | date_of_birth  | valid_date_YYYY-MM-DD | November 10, 1970                                |
+| 159  | 158         | account_status | allowed_value         |  suspended                                       |
+| 159  | 158         | first_name     | alphabetic            |   Mark                                           |
+| 159  | 158         | last_name      | alphabetic            |  Garcia                                          |
+| 160  | 159         | account_status | allowed_value         | SUSPENDED                                        |
+| 161  | 160         | first_name     | length_2_50           | MaximilianusMaximilianusMaximilianusMaximilia... |
+| 162  | 161         | account_status | allowed_value         | ACTIVE                                           |
+| 163  | 162         | first_name     | length_2_50           | MaximilianusMaximilianusMaximilianusMaximilia... |
+| 164  | 163         | phone          | format_XXX-XXX-XXXX   | 555-CALL-NOW                                     |
+| 165  | 164         | first_name     | length_2_50           | MaximilianusMaximilianusMaximilianusMaximilia... |
+| 166  | 61          | customer_id    | unique                | 61                                               |
+| 167  | 166         | income         | max_10M               | 44036548.38                                      |
+| 168  | 167         | account_status | allowed_value         | unknown                                          |
+| 169  | 168         | address        | length_10_200         | 1 A St                                           |
+| 170  | 57          | customer_id    | unique                | 57                                               |
+| 171  | 170         | address        | not_empty             |                                                  |
+| 172  | 171         | address        | not_empty             |                                                  |
+| 173  | 172         | created_date   | valid_date_YYYY-MM-DD | 2026-02-30                                       |
+| 174  | 173         | first_name     | not_empty             |                                                  |
+| 175  | 174         | address        | length_10_200         | 1 A St                                           |
+| 176  | 175         | account_status | allowed_value         | unknown                                          |
+| 177  | 176         | date_of_birth  | not_in_future         | 2027-12-21                                       |
+| 178  | 177         | address        | not_empty             |                                                  |
+| 178  | 177         | created_date   | not_in_future         | 2026-12-03                                       |
+| 179  | 178         | last_name      | alphabetic            | Smith$                                           |
+| 180  | 179         | phone          | not_empty             |                                                  |
+| 181  | 180         | date_of_birth  | valid_date_YYYY-MM-DD | 21-04-1964                                       |
+| 182  | 181         | email          | not_empty             |                                                  |
+| 183  | 182         | date_of_birth  | valid_date_YYYY-MM-DD | 2024-02-30                                       |
+| 184  | 183         | date_of_birth  | valid_date_YYYY-MM-DD | 12/18/1995                                       |
+| 185  | 184         | income         | not_empty             |                                                  |
+| 186  | 185         | first_name     | not_empty             |                                                  |
+| 187  | 186         | account_status | allowed_value         |  inactive                                        |
+| 187  | 186         | first_name     | alphabetic            |   Barbara                                        |
+| 187  | 186         | last_name      | alphabetic            |  Perez                                           |
+| 188  | 187         | date_of_birth  | valid_date_YYYY-MM-DD | 2024-02-30                                       |
+| 189  | 188         | address        | not_empty             | N/A                                              |
+| 190  | 189         | date_of_birth  | not_in_future         | 2034-07-25                                       |
+| 191  | 190         | account_status | allowed_value         | ACTIVE-ish                                       |
+| 192  | 191         | phone          | not_empty             |                                                  |
+| 193  | 192         | email          | not_empty             |                                                  |
+| 194  | 193         | account_status | allowed_value         |  active                                          |
+| 194  | 193         | first_name     | alphabetic            |   Betty                                          |
+| 194  | 193         | last_name      | alphabetic            |  Smith                                           |
+| 195  | 194         | income         | max_10M               | 25849779.11                                      |
+| 196  | 195         | phone          | format_XXX-XXX-XXXX   | 525.663.5455                                     |
+| 197  | 196         | last_name      | alphabetic            | 123456                                           |
+| 198  | 197         | phone          | format_XXX-XXX-XXXX   | (796) 800-5240                                   |
+| 199  | 198         | phone          | format_XXX-XXX-XXXX   | 555-CALL-NOW                                     |
+| 200  | 199         | income         | non_negative          | -7405.05                                         |
+| 201  | 200         | income         | non_negative          | -48451.6                                         |
+| 202  | 31          | customer_id    | unique                | 31                                               |
+| 203  | 64          | customer_id    | unique                | 64                                               |
+| 204  | 203         | email          | not_empty             |                                                  |
+| 205  | 204         | date_of_birth  | not_in_future         | 2027-10-23                                       |
+| 206  | 205         | account_status | allowed_value         | SUSPENDED                                        |
+| 207  | 206         | date_of_birth  | not_in_future         | 2035-10-28                                       |
+| 208  | 207         | phone          | format_XXX-XXX-XXXX   | (515) 674-5341                                   |
+| 209  | 208         | email          | valid_format          | spaced name@example.com                          |
+| 210  | 209         | email          | valid_format          | not-an-email                                     |
+| 211  | 210         | phone          | format_XXX-XXX-XXXX   | +1-466-378-1509                                  |
+| 212  | 211         | first_name     | not_empty             |                                                  |
+| 213  | 212         | created_date   | valid_date_YYYY-MM-DD | not-a-date                                       |
+| 214  | 213         | email          | not_empty             |                                                  |
+| 215  | 214         | income         | not_empty             |                                                  |
+| 216  | 215         | phone          | format_XXX-XXX-XXXX   | 000-000-0000000                                  |
+| 217  | 216         | created_date   | valid_date_YYYY-MM-DD | 13/40/2026                                       |
+| 218  | 217         | account_status | allowed_value         |  inactive                                        |
+| 218  | 217         | first_name     | alphabetic            |   Kevin                                          |
+| 218  | 217         | last_name      | alphabetic            |  Johnson                                         |
+| 219  | 218         | income         | max_10M               | 42946936.78                                      |
+| 220  | 219         | last_name      | alphabetic            | O'Br13n                                          |
+| 221  | 220         | income         | not_empty             |                                                  |
+
+## Cleaned data (checked again)
+- Rows checked: 220
+- Total rule failures: 0
+- Rows with >= 1 failure: 0 (0.0%)
+- Rows passing every rule: 220 (100.0%)
+- Result: PASS
+
+Blank values accepted because the row is flagged in dq_flags:
+| column         | flagged missing |
+|---|---|
+| account_status | 4               |
+| address        | 8               |
+| created_date   | 5               |
+| date_of_birth  | 12              |
+| email          | 8               |
+| income         | 12              |
+| phone          | 8               |
+
+None found.
+
+## Cleaned data: failures left
+None found.
+
+## Before and after cleaning
+| column         | rule                  | raw | cleaned |
+|---|---|---|---|
+| account_status | allowed_value         | 12  | 0       |
+| address        | length_10_200         | 3   | 0       |
+| address        | not_empty             | 5   | 0       |
+| created_date   | not_in_future         | 1   | 0       |
+| created_date   | valid_date_YYYY-MM-DD | 4   | 0       |
+| customer_id    | unique                | 8   | 0       |
+| date_of_birth  | age_<=_150            | 4   | 0       |
+| date_of_birth  | not_in_future         | 4   | 0       |
+| date_of_birth  | valid_date_YYYY-MM-DD | 8   | 0       |
+| email          | not_empty             | 4   | 0       |
+| email          | valid_format          | 4   | 0       |
+| first_name     | alphabetic            | 4   | 0       |
+| first_name     | length_2_50           | 4   | 0       |
+| first_name     | not_empty             | 4   | 0       |
+| income         | max_10M               | 4   | 0       |
+| income         | non_negative          | 4   | 0       |
+| income         | not_empty             | 4   | 0       |
+| last_name      | alphabetic            | 8   | 0       |
+| phone          | format_XXX-XXX-XXXX   | 8   | 0       |
+| phone          | not_empty             | 4   | 0       |

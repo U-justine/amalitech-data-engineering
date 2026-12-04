@@ -1,0 +1,54 @@
+# Pipeline run report
+Part 6: summary of the last pipeline run
+Run: 2026-12-04 16:08
+
+## Run
+- Run id: 22199395
+- Status: SUCCESS
+- Started: 2026-12-04 16:08:53
+- Finished: 2026-12-04 16:08:54
+- Duration: 1.37s
+- Input file: customers_raw.csv
+- Input SHA-256: 97dabb2eb37f9086ce5999a35d3f6bd7737a849df4a8a6a7a267b50fd90febfa
+- Reference date: 2026-12-02
+
+## Stages
+| stage                    | status | seconds | error |
+|---|---|---|---|
+| 1. Load                  | OK     | 0.01    |       |
+| 2. Profile raw data      | OK     | 0.26    |       |
+| 3. Validate raw data     | OK     | 0.12    |       |
+| 4. Clean                 | OK     | 0.29    |       |
+| 5. Validate cleaned data | OK     | 0.17    |       |
+| 6. Detect PII            | OK     | 0.33    |       |
+| 7. Mask PII              | OK     | 0.03    |       |
+| 8. Save datasets         | OK     | 0.03    |       |
+| 9. Write reports         | OK     | 0.01    |       |
+
+## Data
+- Rows loaded: 220
+- Rows written: 220
+- Rows flagged needs_review: 72 (32.7%)
+- Values changed by cleaning: 96
+- Validation failures (raw): 101 in 92 rows
+- Validation failures (cleaned): 0 in 0 rows
+- PII columns: first_name, last_name, email, phone, date_of_birth, address, income
+- Records with full identity kit: 200
+- Masking leak check: passed
+
+## Files written
+| file                             | bytes |
+|---|---|
+| processed/customers_cleaned.csv  | 33290 |
+| processed/customers_masked.csv   | 24887 |
+| processed/customers_rejected.csv | 12187 |
+| reports/data_quality_report.txt  | 11892 |
+| reports/validation_results.txt   | 17362 |
+| reports/cleaning_log.txt         | 16708 |
+| reports/pii_detection_report.txt | 4149  |
+| reports/masked_sample.txt        | 6931  |
+
+## Errors
+None.
+
+Full log: logs/pipeline.log

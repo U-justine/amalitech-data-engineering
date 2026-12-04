@@ -1,0 +1,193 @@
+# Cleaning log
+Part 4: changes made to produce customers_cleaned.csv
+Run: 2026-12-04 16:08
+
+## Strategy
+- Fix a value when the right answer is clear: spaces, phone and date formats, name case, status spelling.
+- Recover a value from another column when possible: ids and names from the email.
+- Blank a value that is wrong and can't be fixed, instead of guessing it.
+- Keep every row (only a row with no id at all is dropped). Each changed row gets a dq_flags note and needs_review = True.
+
+## Steps
+| # | step                           | what it does                                                     | values changed |
+|---|---|---|---|
+| 1 | Trim whitespace / placeholders | strip spaces; treat N/A, null, none as missing                   | 13             |
+| 2 | customer_id                    | drop rows without an id; restore duplicate ids from email        | 4              |
+| 3 | Email                          | lowercase; remove values that are not something@domain.tld       | 4              |
+| 4 | Names                          | Title Case; strip stray symbols; remove junk; recover from email | 27             |
+| 5 | Phone                          | normalize to XXX-XXX-XXXX; remove impossible numbers             | 8              |
+| 6 | Dates                          | convert to YYYY-MM-DD; remove impossible, future, >150-year-old  | 21             |
+| 7 | Income                         | remove negative, >$10M and non-numeric values; 2 decimals        | 8              |
+| 8 | Account status                 | lowercase; remove values outside active/inactive/suspended       | 8              |
+| 9 | Address                        | remove addresses outside 10-200 characters                       | 3              |
+
+## Result
+- Rows in: 220
+- Rows dropped: 0
+- Rows out: 220
+- Values changed or removed: 96
+- Rows flagged needs_review: 72 (32.7%)
+- Rows with no issues: 148 (67.3%)
+- Flagged rows as they arrived: customers_rejected.csv
+
+## Flags
+| flag                            | rows |
+|---|---|
+| first_name_imputed_from_email   | 8    |
+| address_missing                 | 5    |
+| created_date_invalid            | 4    |
+| income_missing                  | 4    |
+| phone_missing                   | 4    |
+| phone_invalid                   | 4    |
+| income_out_of_range             | 4    |
+| dob_implausible_age             | 4    |
+| income_negative                 | 4    |
+| status_invalid                  | 4    |
+| first_name_invalid              | 4    |
+| dob_invalid                     | 4    |
+| email_invalid                   | 4    |
+| customer_id_restored_from_email | 4    |
+| dob_in_future                   | 4    |
+| email_missing                   | 4    |
+| last_name_invalid               | 3    |
+| last_name_imputed_from_email    | 3    |
+| address_invalid                 | 3    |
+| created_date_in_future          | 1    |
+| name_email_mismatch             | 1    |
+
+## Changes by type
+| column         | action                           | count |
+|---|---|---|
+| account_status | invalid status removed           | 4     |
+| account_status | lowercased                       | 4     |
+| account_status | trimmed whitespace               | 4     |
+| address        | invalid address removed          | 3     |
+| address        | placeholder -> missing           | 1     |
+| created_date   | future date removed              | 1     |
+| created_date   | invalid date removed             | 4     |
+| customer_id    | duplicate id restored from email | 4     |
+| date_of_birth  | age > 150 removed                | 4     |
+| date_of_birth  | future date removed              | 4     |
+| date_of_birth  | invalid date removed             | 4     |
+| date_of_birth  | reformatted from %B %d, %Y       | 2     |
+| date_of_birth  | reformatted from %d-%m-%Y        | 1     |
+| date_of_birth  | reformatted from %m/%d/%Y        | 1     |
+| email          | invalid email removed            | 4     |
+| first_name     | Title Case                       | 4     |
+| first_name     | imputed from email               | 8     |
+| first_name     | invalid name removed             | 4     |
+| first_name     | trimmed whitespace               | 4     |
+| income         | income above $10M removed        | 4     |
+| income         | negative income removed          | 4     |
+| last_name      | Title Case                       | 4     |
+| last_name      | imputed from email               | 3     |
+| last_name      | invalid name removed             | 3     |
+| last_name      | stripped symbols + Title Case    | 1     |
+| last_name      | trimmed whitespace               | 4     |
+| phone          | invalid phone removed            | 4     |
+| phone          | normalized to XXX-XXX-XXXX       | 4     |
+
+## Checked again after cleaning
+- Raw: rule failures: 101 in 92 rows
+- Cleaned: rule failures: 0 in 0 rows
+- Result: PASS, every remaining value meets its rule
+
+## Every change
+| line | id  | column         | action                           | before                             | after        |
+|---|---|---|---|---|---|
+| 159  | 158 | first_name     | trimmed whitespace               | '  Mark  '                         | 'Mark'       |
+| 187  | 186 | first_name     | trimmed whitespace               | '  Barbara  '                      | 'Barbara'    |
+| 194  | 193 | first_name     | trimmed whitespace               | '  Betty  '                        | 'Betty'      |
+| 218  | 217 | first_name     | trimmed whitespace               | '  Kevin  '                        | 'Kevin'      |
+| 159  | 158 | last_name      | trimmed whitespace               | ' Garcia'                          | 'Garcia'     |
+| 187  | 186 | last_name      | trimmed whitespace               | ' Perez'                           | 'Perez'      |
+| 194  | 193 | last_name      | trimmed whitespace               | ' Smith'                           | 'Smith'      |
+| 218  | 217 | last_name      | trimmed whitespace               | ' Johnson'                         | 'Johnson'    |
+| 189  | 188 | address        | placeholder -> missing           | N/A                                |              |
+| 159  | 158 | account_status | trimmed whitespace               | ' suspended '                      | 'suspended'  |
+| 187  | 186 | account_status | trimmed whitespace               | ' inactive '                       | 'inactive'   |
+| 194  | 193 | account_status | trimmed whitespace               | ' active '                         | 'active'     |
+| 218  | 217 | account_status | trimmed whitespace               | ' inactive '                       | 'inactive'   |
+| 166  | 61  | customer_id    | duplicate id restored from email | 61                                 | 165          |
+| 170  | 57  | customer_id    | duplicate id restored from email | 57                                 | 169          |
+| 202  | 31  | customer_id    | duplicate id restored from email | 31                                 | 201          |
+| 203  | 64  | customer_id    | duplicate id restored from email | 64                                 | 202          |
+| 150  | 149 | email          | invalid email removed            | missing.domain@                    |              |
+| 156  | 155 | email          | invalid email removed            | @nodomain.com                      |              |
+| 209  | 208 | email          | invalid email removed            | spaced name@example.com            |              |
+| 210  | 209 | email          | invalid email removed            | not-an-email                       |              |
+| 145  | 144 | first_name     | Title Case                       | JOSEPH                             | Joseph       |
+| 148  | 147 | first_name     | invalid name removed             | MaximilianusMaximilianusMaximil... |              |
+| 160  | 159 | first_name     | Title Case                       | MATTHEW                            | Matthew      |
+| 161  | 160 | first_name     | invalid name removed             | MaximilianusMaximilianusMaximil... |              |
+| 162  | 161 | first_name     | Title Case                       | MICHAEL                            | Michael      |
+| 163  | 162 | first_name     | invalid name removed             | MaximilianusMaximilianusMaximil... |              |
+| 165  | 164 | first_name     | invalid name removed             | MaximilianusMaximilianusMaximil... |              |
+| 206  | 205 | first_name     | Title Case                       | MATTHEW                            | Matthew      |
+| 134  | 133 | last_name      | invalid name removed             | O'Br13n                            |              |
+| 145  | 144 | last_name      | Title Case                       | martinez                           | Martinez     |
+| 160  | 159 | last_name      | Title Case                       | brown                              | Brown        |
+| 162  | 161 | last_name      | Title Case                       | martin                             | Martin       |
+| 179  | 178 | last_name      | stripped symbols + Title Case    | Smith$                             | Smith        |
+| 197  | 196 | last_name      | invalid name removed             | 123456                             |              |
+| 206  | 205 | last_name      | Title Case                       | ramirez                            | Ramirez      |
+| 220  | 219 | last_name      | invalid name removed             | O'Br13n                            |              |
+| 134  | 133 | last_name      | imputed from email               |                                    | Gonzalez     |
+| 148  | 147 | first_name     | imputed from email               |                                    | Michael      |
+| 157  | 156 | first_name     | imputed from email               |                                    | Andrew       |
+| 161  | 160 | first_name     | imputed from email               |                                    | Anthony      |
+| 163  | 162 | first_name     | imputed from email               |                                    | Joseph       |
+| 165  | 164 | first_name     | imputed from email               |                                    | Barbara      |
+| 174  | 173 | first_name     | imputed from email               |                                    | Andrew       |
+| 186  | 185 | first_name     | imputed from email               |                                    | Barbara      |
+| 197  | 196 | last_name      | imputed from email               |                                    | Taylor       |
+| 212  | 211 | first_name     | imputed from email               |                                    | Paul         |
+| 220  | 219 | last_name      | imputed from email               |                                    | Thomas       |
+| 140  | 139 | phone          | invalid phone removed            | 12345                              |              |
+| 164  | 163 | phone          | invalid phone removed            | 555-CALL-NOW                       |              |
+| 196  | 195 | phone          | normalized to XXX-XXX-XXXX       | 525.663.5455                       | 525-663-5455 |
+| 198  | 197 | phone          | normalized to XXX-XXX-XXXX       | (796) 800-5240                     | 796-800-5240 |
+| 199  | 198 | phone          | invalid phone removed            | 555-CALL-NOW                       |              |
+| 208  | 207 | phone          | normalized to XXX-XXX-XXXX       | (515) 674-5341                     | 515-674-5341 |
+| 211  | 210 | phone          | normalized to XXX-XXX-XXXX       | +1-466-378-1509                    | 466-378-1509 |
+| 216  | 215 | phone          | invalid phone removed            | 000-000-0000000                    |              |
+| 143  | 142 | date_of_birth  | age > 150 removed                | 1838-02-28                         |              |
+| 149  | 148 | date_of_birth  | invalid date removed             | 2024-02-30                         |              |
+| 151  | 150 | date_of_birth  | reformatted from %B %d, %Y       | March 25, 1972                     | 1972-03-25   |
+| 152  | 151 | date_of_birth  | age > 150 removed                | 1859-02-26                         |              |
+| 153  | 152 | date_of_birth  | invalid date removed             | 1990-13-05                         |              |
+| 154  | 153 | date_of_birth  | age > 150 removed                | 1839-02-06                         |              |
+| 155  | 154 | date_of_birth  | age > 150 removed                | 1868-01-07                         |              |
+| 158  | 157 | date_of_birth  | reformatted from %B %d, %Y       | November 10, 1970                  | 1970-11-10   |
+| 177  | 176 | date_of_birth  | future date removed              | 2027-12-21                         |              |
+| 181  | 180 | date_of_birth  | reformatted from %d-%m-%Y        | 21-04-1964                         | 1964-04-21   |
+| 183  | 182 | date_of_birth  | invalid date removed             | 2024-02-30                         |              |
+| 184  | 183 | date_of_birth  | reformatted from %m/%d/%Y        | 12/18/1995                         | 1995-12-18   |
+| 188  | 187 | date_of_birth  | invalid date removed             | 2024-02-30                         |              |
+| 190  | 189 | date_of_birth  | future date removed              | 2034-07-25                         |              |
+| 205  | 204 | date_of_birth  | future date removed              | 2027-10-23                         |              |
+| 207  | 206 | date_of_birth  | future date removed              | 2035-10-28                         |              |
+| 136  | 135 | created_date   | invalid date removed             | 13/40/2026                         |              |
+| 173  | 172 | created_date   | invalid date removed             | 2026-02-30                         |              |
+| 178  | 177 | created_date   | future date removed              | 2026-12-03                         |              |
+| 213  | 212 | created_date   | invalid date removed             | not-a-date                         |              |
+| 217  | 216 | created_date   | invalid date removed             | 13/40/2026                         |              |
+| 141  | 140 | income         | income above $10M removed        | 48585388.93                        |              |
+| 144  | 143 | income         | negative income removed          | -15292.13                          |              |
+| 147  | 146 | income         | negative income removed          | -27260.3                           |              |
+| 167  | 166 | income         | income above $10M removed        | 44036548.38                        |              |
+| 195  | 194 | income         | income above $10M removed        | 25849779.11                        |              |
+| 200  | 199 | income         | negative income removed          | -7405.05                           |              |
+| 201  | 200 | income         | negative income removed          | -48451.6                           |              |
+| 219  | 218 | income         | income above $10M removed        | 42946936.78                        |              |
+| 145  | 144 | account_status | lowercased                       | SUSPENDED                          | suspended    |
+| 146  | 145 | account_status | invalid status removed           | closed                             |              |
+| 160  | 159 | account_status | lowercased                       | SUSPENDED                          | suspended    |
+| 162  | 161 | account_status | lowercased                       | ACTIVE                             | active       |
+| 168  | 167 | account_status | invalid status removed           | unknown                            |              |
+| 176  | 175 | account_status | invalid status removed           | unknown                            |              |
+| 191  | 190 | account_status | invalid status removed           | ACTIVE-ish                         |              |
+| 206  | 205 | account_status | lowercased                       | SUSPENDED                          | suspended    |
+| 135  | 134 | address        | invalid address removed          | 1 A St                             |              |
+| 169  | 168 | address        | invalid address removed          | 1 A St                             |              |
+| 175  | 174 | address        | invalid address removed          | 1 A St                             |              |

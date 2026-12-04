@@ -1,0 +1,210 @@
+# Data quality report
+Part 1: profile of the raw file (customers_raw.csv)
+Run: 2026-12-04 16:08
+
+## Overview
+- Rows: 220
+- Columns: 10
+- Schema matches expected: yes
+- Reference date (age/future checks): 2026-12-02
+
+## Missing values
+Blank = empty or only spaces. Placeholder = text like N/A.
+| column         | blank | placeholder | total missing | % missing |
+|---|---|---|---|---|
+| customer_id    | 0     | 0           | 0             | 0.0%      |
+| first_name     | 4     | 0           | 4             | 1.8%      |
+| last_name      | 0     | 0           | 0             | 0.0%      |
+| email          | 4     | 0           | 4             | 1.8%      |
+| phone          | 4     | 0           | 4             | 1.8%      |
+| date_of_birth  | 0     | 0           | 0             | 0.0%      |
+| address        | 4     | 1           | 5             | 2.3%      |
+| income         | 4     | 0           | 4             | 1.8%      |
+| account_status | 0     | 0           | 0             | 0.0%      |
+| created_date   | 0     | 0           | 0             | 0.0%      |
+
+Columns with missing values: first_name, email, phone, address, income
+Rows with at least one missing value: 21 (9.5%)
+
+## Data types
+| column         | pandas infers | expected | non-missing values of expected type |
+|---|---|---|---|
+| customer_id    | int64         | integer  | 220/220                             |
+| first_name     | str           | string   | 216/216                             |
+| last_name      | str           | string   | 220/220                             |
+| email          | str           | string   | 216/216                             |
+| phone          | str           | string   | 216/216                             |
+| date_of_birth  | str           | date     | 212/220                             |
+| address        | str           | string   | 215/215                             |
+| income         | float64       | numeric  | 216/216                             |
+| account_status | str           | string   | 220/220                             |
+| created_date   | str           | date     | 216/220                             |
+
+## Formats
+
+### Phones not in XXX-XXX-XXXX
+| pattern         | count | fixable | examples                                             |
+|---|---|---|---|
+| 999-AAAA-AAA    | 2     | no      | 555-CALL-NOW (line 164), 555-CALL-NOW (line 199)     |
+| (999) 999-9999  | 2     | yes     | (796) 800-5240 (line 198), (515) 674-5341 (line 208) |
+| 99999           | 1     | no      | 12345 (line 140)                                     |
+| 999.999.9999    | 1     | yes     | 525.663.5455 (line 196)                              |
+| +9-999-999-9999 | 1     | yes     | +1-466-378-1509 (line 211)                           |
+| 999-999-9999999 | 1     | no      | 000-000-0000000 (line 216)                           |
+
+### date_of_birth not a real YYYY-MM-DD date
+| line | id  | value             | problem                  |
+|---|---|---|---|
+| 149  | 148 | 2024-02-30        | impossible calendar date |
+| 151  | 150 | March 25, 1972    | other format (%B %d, %Y) |
+| 153  | 152 | 1990-13-05        | impossible calendar date |
+| 158  | 157 | November 10, 1970 | other format (%B %d, %Y) |
+| 181  | 180 | 21-04-1964        | other format (%d-%m-%Y)  |
+| 183  | 182 | 2024-02-30        | impossible calendar date |
+| 184  | 183 | 12/18/1995        | other format (%m/%d/%Y)  |
+| 188  | 187 | 2024-02-30        | impossible calendar date |
+
+### created_date not a real YYYY-MM-DD date
+| line | id  | value      | problem                  |
+|---|---|---|---|
+| 136  | 135 | 13/40/2026 | unparseable              |
+| 173  | 172 | 2026-02-30 | impossible calendar date |
+| 213  | 212 | not-a-date | unparseable              |
+| 217  | 216 | 13/40/2026 | unparseable              |
+
+## Duplicates
+- customer_id unique?: NO
+- Distinct ids repeated: 4
+- Rows involved: 8
+| customer_id | line | name             | email                            |
+|---|---|---|---|
+| 31          | 32   | Linda White      | linda.white31@example.net        |
+| 31          | 202  | Donna Thompson   | donna.thompson201@example.net    |
+| 57          | 58   | Richard Wilson   | richard.wilson57@example.com     |
+| 57          | 170  | Thomas Moore     | thomas.moore169@mail.example.com |
+| 61          | 62   | Mark Thompson    | mark.thompson61@mail.example.com |
+| 61          | 166  | Anthony Davis    | anthony.davis165@example.net     |
+| 64          | 65   | Elizabeth Thomas | elizabeth.thomas64@example.net   |
+| 64          | 203  | David Hernandez  | david.hernandez202@example.net   |
+- Duplicate email addresses: 0
+- Fully duplicated rows: 0
+
+## Impossible values
+| line | id  | column        | value       | problem                         |
+|---|---|---|---|---|
+| 141  | 140 | income        | 48585388.93 | above $10M cap                  |
+| 143  | 142 | date_of_birth | 1838-02-28  | age 188 > 150                   |
+| 144  | 143 | income        | -15292.13   | negative                        |
+| 147  | 146 | income        | -27260.3    | negative                        |
+| 152  | 151 | date_of_birth | 1859-02-26  | age 167 > 150                   |
+| 154  | 153 | date_of_birth | 1839-02-06  | age 187 > 150                   |
+| 155  | 154 | date_of_birth | 1868-01-07  | age 158 > 150                   |
+| 167  | 166 | income        | 44036548.38 | above $10M cap                  |
+| 177  | 176 | created_date  | 2017-12-27  | before date_of_birth 2027-12-21 |
+| 177  | 176 | date_of_birth | 2027-12-21  | in the future                   |
+| 178  | 177 | created_date  | 2026-12-03  | in the future                   |
+| 190  | 189 | created_date  | 2022-06-13  | before date_of_birth 2034-07-25 |
+| 190  | 189 | date_of_birth | 2034-07-25  | in the future                   |
+| 195  | 194 | income        | 25849779.11 | above $10M cap                  |
+| 200  | 199 | income        | -7405.05    | negative                        |
+| 201  | 200 | income        | -48451.6    | negative                        |
+| 205  | 204 | created_date  | 2016-12-15  | before date_of_birth 2027-10-23 |
+| 205  | 204 | date_of_birth | 2027-10-23  | in the future                   |
+| 207  | 206 | created_date  | 2022-08-01  | before date_of_birth 2035-10-28 |
+| 207  | 206 | date_of_birth | 2035-10-28  | in the future                   |
+| 219  | 218 | income        | 42946936.78 | above $10M cap                  |
+
+## Account status
+| value         | count | verdict                   |
+|---|---|---|
+| 'active'      | 78    | valid                     |
+| 'suspended'   | 66    | valid                     |
+| 'inactive'    | 64    | valid                     |
+| 'SUSPENDED'   | 3     | fixable (case/whitespace) |
+| 'unknown'     | 2     | INVALID                   |
+| ' inactive '  | 2     | fixable (case/whitespace) |
+| 'closed'      | 1     | INVALID                   |
+| ' suspended ' | 1     | fixable (case/whitespace) |
+| 'ACTIVE'      | 1     | fixable (case/whitespace) |
+| 'ACTIVE-ish'  | 1     | INVALID                   |
+| ' active '    | 1     | fixable (case/whitespace) |
+
+## Names, emails and addresses
+
+### Names
+| line | id  | column     | value                                    | problems                  |
+|---|---|---|---|---|
+| 145  | 144 | first_name | JOSEPH                                   | not Title Case            |
+| 148  | 147 | first_name | MaximilianusMaximilianusMaximilianusM... | length 60                 |
+| 159  | 158 | first_name |   Mark                                   | leading/trailing spaces   |
+| 160  | 159 | first_name | MATTHEW                                  | not Title Case            |
+| 161  | 160 | first_name | MaximilianusMaximilianusMaximilianusM... | length 60                 |
+| 162  | 161 | first_name | MICHAEL                                  | not Title Case            |
+| 163  | 162 | first_name | MaximilianusMaximilianusMaximilianusM... | length 60                 |
+| 165  | 164 | first_name | MaximilianusMaximilianusMaximilianusM... | length 60                 |
+| 187  | 186 | first_name |   Barbara                                | leading/trailing spaces   |
+| 194  | 193 | first_name |   Betty                                  | leading/trailing spaces   |
+| 206  | 205 | first_name | MATTHEW                                  | not Title Case            |
+| 218  | 217 | first_name |   Kevin                                  | leading/trailing spaces   |
+| 134  | 133 | last_name  | O'Br13n                                  | non-alphabetic characters |
+| 145  | 144 | last_name  | martinez                                 | not Title Case            |
+| 159  | 158 | last_name  |  Garcia                                  | leading/trailing spaces   |
+| 160  | 159 | last_name  | brown                                    | not Title Case            |
+| 162  | 161 | last_name  | martin                                   | not Title Case            |
+| 179  | 178 | last_name  | Smith$                                   | non-alphabetic characters |
+| 187  | 186 | last_name  |  Perez                                   | leading/trailing spaces   |
+| 194  | 193 | last_name  |  Smith                                   | leading/trailing spaces   |
+| 197  | 196 | last_name  | 123456                                   | non-alphabetic characters |
+| 206  | 205 | last_name  | ramirez                                  | not Title Case            |
+| 218  | 217 | last_name  |  Johnson                                 | leading/trailing spaces   |
+| 220  | 219 | last_name  | O'Br13n                                  | non-alphabetic characters |
+
+### Emails not in the something@domain.tld format
+| line | id  | value                   |
+|---|---|---|
+| 150  | 149 | missing.domain@         |
+| 156  | 155 | @nodomain.com           |
+| 209  | 208 | spaced name@example.com |
+| 210  | 209 | not-an-email            |
+
+### Addresses shorter than 10 characters
+| line | id  | value  |
+|---|---|---|
+| 135  | 134 | 1 A St |
+| 169  | 168 | 1 A St |
+| 175  | 174 | 1 A St |
+
+### Same value in several rows (likely junk)
+| column     | value                                                        | rows |
+|---|---|---|
+| first_name | MaximilianusMaximilianusMaximilianusMaximilianusMaximilianus | 4    |
+| phone      | 555-CALL-NOW                                                 | 2    |
+| address    | 1 A St                                                       | 3    |
+
+## Summary
+- Rows with at least one issue: 92 of 220 (41.8%)
+- Clean rows: 128 (58.2%)
+
+| issue                        | rows affected |
+|---|---|
+| non-standard account_status  | 12            |
+| bad first_name               | 12            |
+| bad last_name                | 12            |
+| non-standard phone           | 8             |
+| duplicate customer_id        | 8             |
+| missing address              | 5             |
+| missing first_name           | 4             |
+| missing email                | 4             |
+| missing phone                | 4             |
+| missing income               | 4             |
+| invalid date_of_birth        | 4             |
+| non-ISO date_of_birth        | 4             |
+| invalid created_date         | 4             |
+| income > $10M                | 4             |
+| age > 150                    | 4             |
+| negative income              | 4             |
+| date_of_birth in future      | 4             |
+| account created before birth | 4             |
+| invalid email                | 4             |
+| address too short            | 3             |
+| created_date in future       | 1             |

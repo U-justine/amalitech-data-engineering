@@ -1,0 +1,81 @@
+# PII detection report
+Part 2: personal data in the customer file
+Run: 2026-12-04 16:08
+
+## PII in each column
+| column         | category                     | sensitivity | records with value | risk                                             |
+|---|---|---|---|---|
+| customer_id    | Internal identifier          | Low         | 220 (100.0%)       | Only identifying if linked to other data         |
+| first_name     | Direct identifier (name)     | Medium      | 220 (100.0%)       | Identifies a person together with last name      |
+| last_name      | Direct identifier (name)     | Medium      | 220 (100.0%)       | Identifies a person together with first name     |
+| email          | Direct identifier (contact)  | High        | 212 (96.4%)        | Unique to a person; phishing, account takeover   |
+| phone          | Direct identifier (contact)  | High        | 212 (96.4%)        | SMS phishing, SIM-swap, voice scams              |
+| date_of_birth  | Sensitive personal data      | High        | 208 (94.5%)        | Common identity-verification answer              |
+| address        | Direct identifier (location) | High        | 212 (96.4%)        | Physical location; identity theft, mail fraud    |
+| income         | Sensitive financial data     | High        | 208 (94.5%)        | Financial profile; targeted fraud, discrimina... |
+| account_status | Account attribute            | Low         | 216 (98.2%)        | Not PII alone; 'suspended' could be sensitive    |
+| created_date   | Account attribute            | Low         | 215 (97.7%)        | Not PII alone                                    |
+
+PII columns: 7 of 10 (first_name, last_name, email, phone, date_of_birth, address, income).
+
+## Regex scan of the raw file
+Email pattern: [A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}
+Phone pattern: (?:\+?1[-.\s]?)?\(?\b\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b
+
+| column | non-empty values | email matches | phone matches |
+|---|---|---|---|
+| email  | 216              | 213           | 0             |
+| phone  | 216              | 0             | 213           |
+
+email values the regex did not recognise (3): missing.domain@, @nodomain.com, not-an-email
+phone values the regex did not recognise (3): 12345, 555-CALL-NOW, 555-CALL-NOW
+PII found outside its own column: none
+
+### Email domains
+| domain           | count |
+|---|---|
+| mail.example.com | 61    |
+| example.com      | 59    |
+| example.net      | 51    |
+| example.org      | 41    |
+
+## Re-identification risk
+- Records with full name: 220 (100.0%)
+- Records with name + DOB + address + contact: 200 (90.9%)
+- Records with DOB + ZIP code: 200 (90.9%)
+- ...of which DOB + ZIP is unique: 200 (100.0%)
+- Records with name + income: 208
+
+## Risk score per record
+Score = sum of weights of PII fields present (High = 3, Medium = 2, Low = 0).
+Maximum possible score: 19. Bands: >= 15 High, 8-14 Medium, < 8 Low.
+| risk band | records | share  |
+|---|---|---|
+| High      | 220     | 100.0% |
+| Medium    | 0       | 0.0%   |
+| Low       | 0       | 0.0%   |
+- Average score: 18.3 / 19
+
+| score | records |
+|---|---|
+| 19    | 172     |
+| 16    | 48      |
+
+## If this file leaked
+- Overall dataset sensitivity: HIGH
+- Individuals exposed: 220
+- US states represented: 10 (CA, IL, NY, OH, OR, SC, TN, TX, VA, WI)
+- California residents: 18
+
+### What a leak would expose
+- 220 of 220 people can be contacted by email or phone, so phishing and scam calls are easy.
+- 208 people have a date of birth on file, a common answer to identity checks.
+- 208 people have an income on file, so attackers can pick the richest targets.
+- Name, DOB and address together are enough to open accounts in someone else's name.
+- Residents of several states are affected, so breach notice laws (for example California's) apply.
+
+### What to do
+- Share only customers_masked.csv outside the data team.
+- Keep the raw and cleaned files encrypted and limit who can open them.
+- Delete fields that no one uses, such as full DOB when only age is needed.
+- More detail is in reflection.md.
