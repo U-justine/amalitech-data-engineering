@@ -1,4 +1,4 @@
-"""Small helpers shared by several modules."""
+"""Small helpers used by several files."""
 
 import math
 import re

@@ -1,7 +1,4 @@
-"""Part 1: finds what is wrong with the raw file.
-
-Each report section lives in its own file in this folder.
-"""
+"""Finds what is wrong with the raw file. Each check is in its own file here."""
 from collections import defaultdict
 
 from src.profiler.completeness import check_completeness

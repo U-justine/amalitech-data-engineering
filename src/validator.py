@@ -1,9 +1,4 @@
-"""Part 3: checks every value against the rules from the brief.
-
-We use a small custom validator (plain Python) instead of a library like Pandera:
-nothing extra to install, every failure is reported with its line and column,
-and the same rules run on the raw and the cleaned data.
-"""
+"""Checks every value against the rules from the brief."""
 
 import pandas as pd
 

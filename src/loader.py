@@ -1,4 +1,4 @@
-"""Load the raw CSV and check it has the expected schema."""
+"""Reads the raw CSV and checks its columns."""
 
 import hashlib
 import logging
