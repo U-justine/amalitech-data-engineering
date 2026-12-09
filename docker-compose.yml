@@ -1,0 +1,276 @@
+# Starts the whole Mini Data Platform with Docker.
+# Data path: MinIO -> Airflow -> PostgreSQL -> Metabase
+#
+# Start everything:     docker compose up -d
+# Add sales files:      docker compose --profile generator run --rm data-generator
+# Build the dashboards: docker compose --profile setup run --rm metabase-setup
+
+name: mini-data-platform
+
+# Settings shared by all the Airflow containers
+x-airflow-common: &airflow-common
+  image: ${REGISTRY:-local}/mdp-airflow:${IMAGE_TAG:-latest}
+  build:
+    context: .
+    dockerfile: config/airflow/Dockerfile
+  env_file: .env
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER}:${AIRFLOW_DB_PASSWORD}@postgres-meta:5432/${AIRFLOW_DB_NAME}
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?add AIRFLOW_FERNET_KEY to .env (see README)}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30"
+    AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+    # Airflow saves data in the primary database and reads data from the replica
+    WAREHOUSE_PRIMARY_HOST: warehouse-primary
+    WAREHOUSE_REPLICA_HOST: warehouse-replica
+    MINIO_ENDPOINT: http://minio:9000
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - airflow-logs:/opt/airflow/logs
+  user: "${AIRFLOW_UID:-50000}:0"
+  networks: [data-platform]
+  # Airflow waits only for its own database and MinIO, not for the sales database.
+  # So it keeps working even if the sales database is down.
+  depends_on: &airflow-depends
+    postgres-meta:
+      condition: service_healthy
+    minio:
+      condition: service_healthy
+
+# How often Docker checks that a database is working
+x-postgres-healthcheck: &pg-healthcheck
+  interval: 5s
+  timeout: 5s
+  retries: 30
+
+services:
+  # Database for Airflow's and Metabase's own settings
+  postgres-meta:
+    image: postgres:16-alpine
+    container_name: mdp-postgres-meta
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER}
+      POSTGRES_PASSWORD: ${META_SUPERUSER_PASSWORD:?add META_SUPERUSER_PASSWORD to .env}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-meta-data:/var/lib/postgresql/data
+      - ./config/postgres/meta-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      <<: *pg-healthcheck
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER} -d postgres"]
+    networks: [data-platform]
+
+  # Main sales database. Airflow saves the clean data here.
+  warehouse-primary:
+    image: postgres:16-alpine
+    container_name: mdp-warehouse-primary
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER}
+      POSTGRES_PASSWORD: ${WAREHOUSE_SUPERUSER_PASSWORD:?add WAREHOUSE_SUPERUSER_PASSWORD to .env}
+      POSTGRES_DB: ${WAREHOUSE_DB_NAME}
+    # Settings that let the replica copy this database
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_slot_wal_keep_size=1GB # keep at most 1 GB for the replica, so the disk does not fill up
+      - -c
+      - wal_keep_size=256MB
+      - -c
+      - max_connections=100
+    volumes:
+      - warehouse-primary-data:/var/lib/postgresql/data
+      - ./config/postgres/warehouse-init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "${WAREHOUSE_PRIMARY_HOST_PORT:-5432}:5432"
+    healthcheck:
+      <<: *pg-healthcheck
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER} -d ${WAREHOUSE_DB_NAME}"]
+    networks: [data-platform]
+
+  # Live copy of the sales database. Metabase reads from here.
+  warehouse-replica:
+    image: postgres:16-alpine
+    container_name: mdp-warehouse-replica
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PRIMARY_HOST: warehouse-primary
+      REPLICATION_SLOT: replica_1
+    entrypoint: ["/bin/sh", "/replica/entrypoint.sh"]
+    volumes:
+      - warehouse-replica-data:/var/lib/postgresql/data
+      - ./config/postgres/replica:/replica:ro
+    ports:
+      - "${WAREHOUSE_REPLICA_HOST_PORT:-5433}:5432"
+    healthcheck:
+      <<: *pg-healthcheck
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER} -d ${WAREHOUSE_DB_NAME}"]
+      start_period: 30s
+    depends_on:
+      warehouse-primary:
+        condition: service_healthy
+    networks: [data-platform]
+
+  # File storage for the raw sales files. Website: http://localhost:9001
+  minio:
+    # Silo is a free copy of MinIO (MinIO stopped giving away its images in 2026)
+    image: docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z
+    container_name: mdp-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "${MINIO_API_HOST_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [data-platform]
+
+  # Prepares Airflow the first time (its tables and the admin user), then stops
+  airflow-init:
+    <<: *airflow-common
+    container_name: mdp-airflow-init
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -e
+        airflow db migrate
+        airflow users create \
+          --username "$${AIRFLOW_ADMIN_USER}" --password "$${AIRFLOW_ADMIN_PASSWORD}" \
+          --firstname Admin --lastname User --role Admin --email admin@example.com || true
+        echo "Airflow initialised"
+    restart: "no"
+
+  # Airflow website: http://localhost:8080
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: mdp-airflow-webserver
+    command: webserver
+    restart: unless-stopped
+    ports:
+      - "${AIRFLOW_HOST_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Runs the pipeline steps (DAGs) at the right time
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: mdp-airflow-scheduler
+    command: scheduler
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8974/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+    environment:
+      <<: *airflow-env
+      AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Dashboards website: http://localhost:3000
+  metabase:
+    image: metabase/metabase:${METABASE_VERSION:-v0.50.20.3}
+    container_name: mdp-metabase
+    restart: unless-stopped
+    environment:
+      MB_DB_TYPE: postgres
+      MB_DB_HOST: postgres-meta
+      MB_DB_PORT: 5432
+      MB_DB_DBNAME: ${METABASE_DB_NAME}
+      MB_DB_USER: ${METABASE_DB_USER}
+      MB_DB_PASS: ${METABASE_DB_PASSWORD}
+      MB_SITE_NAME: Mini Data Platform
+      MB_ANON_TRACKING_ENABLED: "false"
+      JAVA_TIMEZONE: UTC
+      JAVA_OPTS: "-Xmx1g"  # give Metabase 1 GB of memory, so it starts reliably
+    ports:
+      - "${METABASE_HOST_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 40
+      start_period: 180s  # the first start can take a few minutes
+    depends_on:
+      postgres-meta:
+        condition: service_healthy
+    networks: [data-platform]
+
+  # Makes fake sales files and uploads them to MinIO. You run it by hand; it stops when done.
+  data-generator:
+    image: ${REGISTRY:-local}/mdp-data-generator:${IMAGE_TAG:-latest}
+    build:
+      context: ./data_generator
+    profiles: [generator]
+    env_file: .env
+    environment:
+      MINIO_ENDPOINT: http://minio:9000
+    command: ["--files", "3", "--rows", "500"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks: [data-platform]
+
+  # Builds the Metabase dashboards. You run it by hand; it stops when done.
+  metabase-setup:
+    image: ${REGISTRY:-local}/mdp-metabase-setup:${IMAGE_TAG:-latest}
+    build:
+      context: ./config/metabase
+    profiles: [setup]
+    env_file: .env
+    environment:
+      METABASE_URL: http://metabase:3000
+      # The dashboards read the data from the replica
+      WAREHOUSE_HOST: warehouse-replica
+    depends_on:
+      metabase:
+        condition: service_healthy
+    networks: [data-platform]
+
+# A private network, so the containers can talk to each other by name
+networks:
+  data-platform:
+    name: mdp-network
+    driver: bridge
+
+# Storage that keeps the data when the containers stop or restart
+volumes:
+  postgres-meta-data:
+  warehouse-primary-data:
+  warehouse-replica-data:
+  minio-data:
+  airflow-logs:

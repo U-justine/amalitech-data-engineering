@@ -1,0 +1,6 @@
+# Extra packages for the DAGs. pandas, boto3, psycopg2 and the postgres/amazon
+# providers already ship with the official image; listed here so the dependency
+# is explicit. Versions are resolved by Airflow's constraint file.
+pandas
+boto3
+apache-airflow-providers-postgres
