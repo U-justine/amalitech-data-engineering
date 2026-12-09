@@ -1,0 +1,5 @@
+# Keep Unix line endings: these files run inside Linux containers.
+# (Windows checkouts with CRLF break the Postgres init scripts and shell entrypoints.)
+* text=auto eol=lf
+*.zip binary
+*.gz binary
