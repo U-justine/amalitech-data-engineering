@@ -86,6 +86,24 @@ You will get an email when:
 The same alert isn't repeated for 30 minutes (`ALERT_COOLDOWN_MINUTES`). Without email settings,
 alerts still appear in the Airflow logs and in MinIO under `monitoring/alerts/`.
 
+### What the emails look like
+
+A test email, sent with:
+`docker compose exec -w /opt/airflow/dags airflow-scheduler python -c "from common import alerts; alerts.send_email('[TEST] Mini Data Platform: email works', 'Test email from the Mini Data Platform.')"`
+
+![Test email](docs/images/email_test.png)
+
+The alerts caught a real bug. When no new files arrived, the `move_watermark` step crashed with
+`'NoneType' object is not iterable`. Airflow sent a WARNING for the failed task:
+
+![Task failed warning](docs/images/alert_task_failed_warning.png)
+
+Because it failed on every run, the health check then sent a CRITICAL alert for too many failures:
+
+![Too many failed tasks](docs/images/alert_failed_tasks_critical.png)
+
+The fix: `move_watermark` now skips quietly when there are no new files.
+
 ---
 
 ## How the pipeline works
