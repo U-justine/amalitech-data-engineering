@@ -16,7 +16,7 @@ Sales files go in one end, and dashboards and email alerts come out the other.
 | Processing | Apache Airflow | Runs the pipeline steps on a schedule | http://localhost:8080 |
 | Database | PostgreSQL (primary + replica) | Stores the clean data | localhost:5432 / 5433 |
 | Dashboards | Metabase | Charts and KPIs | http://localhost:3000 |
-| Alerts | Email | Tells you when something goes wrong | your inbox |
+| Alerts | Email (Mailpit test mailbox) | Tells you when something goes wrong | http://localhost:8025 |
 
 Logins: Airflow `admin` / `admin_pw` · MinIO `minioadmin` / `minioadmin_pw` · Metabase `admin@example.com` / `Metabase_admin_pw1`
 
@@ -55,22 +55,14 @@ docker compose --profile setup run --rm metabase-setup                          
 The pipeline picks up new files by itself every 5 minutes. If you have `make`, there are short versions:
 `make up`, `make seed-history`, `make generate`, `make dashboard`, `make health`, `make report`.
 
-## Turn on email alerts
+## Email alerts
 
-Fill in the email settings in `.env`. With Gmail:
+Alerts are emailed to a **test mailbox** (Mailpit) that runs inside Docker. No real email
+account is used. Open http://localhost:8025 to read every alert the platform sends.
 
-1. Turn on **2-Step Verification** in your Google account.
-2. Create an **app password**: Google account → Security → App passwords. Copy the 16 letters.
-3. In `.env`:
-   ```
-   SMTP_HOST=smtp.gmail.com
-   SMTP_PORT=587
-   SMTP_USER=you@gmail.com
-   SMTP_PASSWORD=abcdefghijklmnop
-   EMAIL_FROM=you@gmail.com
-   EMAIL_TO=you@gmail.com, teammate@example.com
-   ```
-4. Restart Airflow: `docker compose up -d`
+To send real emails instead, change the email settings in `.env` to a mail account made for
+the platform (not a personal one), then run `docker compose up -d`. For Gmail use
+`SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USE_TLS=true` and an app password.
 
 You will get an email when:
 
@@ -102,7 +94,8 @@ Because it failed on every run, the health check then sent a CRITICAL alert for 
 
 ![Too many failed tasks](docs/images/alert_failed_tasks_critical.png)
 
-The fix: `move_watermark` now skips quietly when there are no new files.
+The fix: `move_watermark` now skips quietly when there are no new files. The "failed tasks
+in the last hour" check was then removed, because each failed task already sends its own email.
 
 ---
 

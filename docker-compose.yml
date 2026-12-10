@@ -146,6 +146,16 @@ services:
       retries: 20
     networks: [data-platform]
 
+  # A test mailbox: catches every alert email, no real email account needed.
+  # Website: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.29
+    container_name: mdp-mailpit
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_HOST_PORT:-8025}:8025"
+    networks: [data-platform]
+
   # Prepares Airflow the first time (its tables and the admin user), then stops
   airflow-init:
     <<: *airflow-common
