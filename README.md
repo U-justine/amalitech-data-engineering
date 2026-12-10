@@ -3,6 +3,8 @@
 A small but complete data platform that runs on your computer with Docker.
 Sales files go in one end, and dashboards and email alerts come out the other.
 
+The project report, with screenshots of every part, is in [REPORT.md](REPORT.md).
+
 ```
  data_generator ──CSV──▶ MinIO ──▶ Airflow ──▶ PostgreSQL ──▶ Metabase
                         (files)   (pipeline)   (database)     (dashboards)
