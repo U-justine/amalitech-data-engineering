@@ -2,207 +2,384 @@
 
 10 December 2026
 
-## 1. Summary
+## In one minute
 
-The Mini Data Platform runs a complete sales data pipeline in Docker. Raw CSV files land in MinIO,
-Airflow cleans and checks them, PostgreSQL stores them, and Metabase shows them on two dashboards.
+I built a small **data platform**: a set of programs that work together to collect sales files,
+check and clean them, store them safely, and show the results as charts. It runs on one computer
+and starts with a single command.
 
-A clean run on 10 December 2026 loaded **4,221 sales rows** from **5 files**, held back **287 invalid
-rows**, and quarantined a deliberately bad file before it reached the database.
+On the final test run it collected **5 sales files**, saved **4,221 clean sales records**, set aside
+**287 broken records**, and refused to load a file that was mostly wrong, sending an email to say so.
+It also kept working when I switched its database off, and caught up by itself when I switched it
+back on.
 
-| Part | Tool | Address | Main files |
-|---|---|---|---|
-| File storage | MinIO (Silo build) | http://localhost:9001 | [storage.py](dags/common/storage.py) |
-| Pipeline | Apache Airflow 2.10 | http://localhost:8080 | [dags/](dags/) |
-| Database | PostgreSQL 16, primary + read replica | localhost:5432 / 5433 | [warehouse_schema.sql](dags/sql/warehouse_schema.sql) |
-| Dashboards | Metabase v0.50.20.3 | http://localhost:3000 | [setup_metabase.py](config/metabase/setup_metabase.py) |
-| Alert mailbox | Mailpit | http://localhost:8025 | [alerts.py](dags/common/alerts.py) |
-| CI/CD | GitHub Actions | | [main.yml](.github/workflows/main.yml) |
+No coding knowledge is needed to read this report. Technical words are explained in
+[Words used in this report](#10-words-used-in-this-report). The README explains how to run it:
+[README.md](README.md).
 
-Everything starts with [docker-compose.yml](docker-compose.yml). The settings live in
-[.env.example](.env.example) (copied to `.env`, which is never committed).
+## 1. What the lab asked, and what I built
 
-The platform covers six reliability requirements: watermarking, a database that goes offline,
-anomaly detection, proactive monitoring, read/write separation, and idempotency (the same data is
-never loaded twice).
+**The task:** build a mini data platform in Docker with four tools working together, and automate
+the checks with GitHub Actions.
 
-## 2. Architecture
+| Tool | Its job | In everyday words |
+|---|---|---|
+| MinIO | File storage | A mailroom that receives and keeps every file |
+| Apache Airflow | Automation | A clerk who does the same steps on a timer, every time |
+| PostgreSQL | Database | A filing cabinet of clean records |
+| Metabase | Dashboards | A noticeboard of charts |
+| GitHub Actions | Automatic checks | An inspector who tests the code every time it is uploaded |
+
+**What I added** so the platform can be trusted:
+
+1. It **never loads the same data twice**.
+2. It **remembers where it stopped**, so nothing is missed.
+3. It **keeps working when the database is off**, and catches up afterwards.
+4. It **spots strange data** and holds it back.
+5. It **warns early**, before small problems become big ones.
+6. It **keeps writing and reading apart**, so charts never slow down the saving of data.
+7. It **sends alert emails** to a test mailbox (Mailpit), so no personal email is used.
+
+| Part | Address | Main files |
+|---|---|---|
+| File storage (MinIO) | http://localhost:9001 | [storage.py](dags/common/storage.py) |
+| Automation (Airflow) | http://localhost:8080 | [dags/](dags/) |
+| Database (PostgreSQL) | `localhost:5432` (main) and `localhost:5433` (copy): database ports, not web pages | [warehouse_schema.sql](dags/sql/warehouse_schema.sql) |
+| Dashboards (Metabase) | http://localhost:3000 | [setup_metabase.py](config/metabase/setup_metabase.py) |
+| Alert mailbox (Mailpit) | http://localhost:8025 | [alerts.py](dags/common/alerts.py) |
+| Automatic checks (CI/CD) | GitHub → **Actions** tab | [main.yml](.github/workflows/main.yml) |
+
+Everything starts from one file, [docker-compose.yml](docker-compose.yml). The settings template is
+[.env.example](.env.example).
+
+## 2. How it works, in everyday words
+
+Imagine a chain of shops that sends its daily sales sheets to head office:
+
+1. The sheets arrive in the **mailroom** (MinIO), which keeps the originals.
+2. A **clerk** (Airflow) checks every sheet, fixes small mistakes such as "usa" written instead of
+   "United States", and sets aside sheets that are badly wrong.
+3. Clean records go into the **filing cabinet** (PostgreSQL).
+4. A **photocopy of the cabinet** (the replica) is kept up to date every second. Managers read the
+   photocopy, so they never get in the clerk's way.
+5. A **noticeboard** (Metabase) shows charts made from the photocopy.
+6. An **alarm bell** (alert emails) rings when something goes wrong.
+
+There are no real shops, so a small program ([data_generator/](data_generator/)) makes realistic fake
+sales files, with mistakes added on purpose to prove that the checks work.
 
 ```mermaid
 flowchart LR
-    G[Data generator<br/>fake sales CSVs] -->|upload| M[MinIO<br/>raw files + outbox]
-    M -->|clean| A[Airflow<br/>4 DAGs, checks]
-    A -->|alert| P[Mailpit<br/>alert emails]
-    A -->|load| DB[(Primary DB<br/>all writes)]
-    DB -->|stream copy| R[(Replica DB<br/>read-only copy)]
-    R -->|read| MB[Metabase<br/>2 dashboards]
+    G[Fake sales files] -->|arrive| M[MinIO<br/>mailroom]
+    M -->|checked and cleaned| A[Airflow<br/>the clerk]
+    A -->|alarm| P[Mailpit<br/>alert emails]
+    A -->|clean data saved| DB[(PostgreSQL<br/>filing cabinet)]
+    DB -->|live copy| R[(Replica<br/>photocopy)]
+    R -->|read| MB[Metabase<br/>dashboards]
 ```
-
-Airflow is the centre. It reads files from MinIO, writes only to the primary database and sends
-alerts to Mailpit. The replica copies the primary all the time, so dashboard queries never slow down
-loading.
 
 | Part | Files |
 |---|---|
-| Data generator | [generate_sales.py](data_generator/generate_sales.py), [catalog.py](data_generator/catalog.py), [orders.py](data_generator/orders.py), [mistakes.py](data_generator/mistakes.py), [output.py](data_generator/output.py), [Dockerfile](data_generator/Dockerfile) |
-| Airflow image | [Dockerfile](config/airflow/Dockerfile), [requirements.txt](config/airflow/requirements.txt) |
-| Databases | [01-create-databases.sh](config/postgres/meta-init/01-create-databases.sh), [01-init-warehouse.sh](config/postgres/warehouse-init/01-init-warehouse.sh), [entrypoint.sh](config/postgres/replica/entrypoint.sh) (replica) |
-| Metabase setup | [setup_metabase.py](config/metabase/setup_metabase.py), [metabase_api.py](config/metabase/metabase_api.py), [sales_questions.py](config/metabase/sales_questions.py), [health_questions.py](config/metabase/health_questions.py), [Dockerfile](config/metabase/Dockerfile) |
-| Start-up helper | [wait_for_stack.sh](scripts/wait_for_stack.sh), [Makefile](Makefile) |
+| Fake data maker | [generate_sales.py](data_generator/generate_sales.py), [catalog.py](data_generator/catalog.py), [orders.py](data_generator/orders.py), [mistakes.py](data_generator/mistakes.py), [output.py](data_generator/output.py) |
+| Airflow set-up | [Dockerfile](config/airflow/Dockerfile), [requirements.txt](config/airflow/requirements.txt) |
+| Database set-up | [01-create-databases.sh](config/postgres/meta-init/01-create-databases.sh), [01-init-warehouse.sh](config/postgres/warehouse-init/01-init-warehouse.sh), [entrypoint.sh](config/postgres/replica/entrypoint.sh) (the copy) |
+| Dashboard set-up | [setup_metabase.py](config/metabase/setup_metabase.py), [metabase_api.py](config/metabase/metabase_api.py), [sales_questions.py](config/metabase/sales_questions.py), [health_questions.py](config/metabase/health_questions.py) |
 
-## 3. Pipeline
+## 3. The automatic steps (pipelines)
 
-Four Airflow DAGs run the platform. The two sales DAGs pass work through a safe waiting area in
-MinIO (the outbox), so cleaning never depends on the database being up.
+Airflow runs four pipelines. Each pipeline is a list of steps that runs on its own timer.
 
-| DAG | Schedule | What it does |
+| Pipeline | When it runs | What it does, in plain words |
 |---|---|---|
-| [sales_ingest](dags/sales_ingest_dag.py) | every 5 minutes | Finds new CSV files, cleans each one, puts clean batches in the outbox, moves the ingest watermark |
-| [sales_load](dags/sales_load_dag.py) | right after ingest, and every 5 minutes | Checks each batch, loads it or quarantines it, updates daily totals, runs quality rules |
-| [platform_health](dags/platform_health_dag.py) | every 2 minutes | Checks MinIO, both databases, replication, freshness and disk; sends one email per check when something changes |
-| [daily_report](dags/daily_report_dag.py) | 06:00 UTC (08:00 Juba time) | Emails a summary of yesterday |
+| [sales_ingest](dags/sales_ingest_dag.py) | every 5 minutes | Looks for new files, cleans them, and puts the clean result in a waiting area (the outbox) |
+| [sales_load](dags/sales_load_dag.py) | straight after the first one | Checks each clean batch, then saves it in the database or holds it back if it is badly wrong |
+| [platform_health](dags/platform_health_dag.py) | every 2 minutes | Checks that every part is working, and sends one email if something changed |
+| [daily_report](dags/daily_report_dag.py) | every morning at 08:00 Juba time | Emails a summary of yesterday |
 
-The shared helper code is in [dags/common/](dags/common/):
+A new file is usually picked up within 2 minutes, and never more than about 5.
 
-| File | What it does |
-|---|---|
-| [config.py](dags/common/config.py) | All settings and limits |
-| [storage.py](dags/common/storage.py) | Read, write and move files in MinIO; the outbox |
-| [cleaning.py](dags/common/cleaning.py) | The cleaning rules |
-| [watermarks.py](dags/common/watermarks.py) | The three watermarks |
-| [checks.py](dags/common/checks.py) | Anomaly checks |
-| [database.py](dags/common/database.py) | Connect with retries, read |
-| [loading.py](dags/common/loading.py) | Save batches, daily totals, health results |
-| [health.py](dags/common/health.py), [health_minio.py](dags/common/health_minio.py), [health_database.py](dags/common/health_database.py) | Health checks |
-| [alerts.py](dags/common/alerts.py) | Email alerts |
+All four pipelines running in Airflow (green circles mean the runs succeeded):
 
-Each `sales_ingest` run looks for new files every 15 seconds for up to 3 minutes, so a file is
-usually loaded within 2 minutes and never more than about 5.
+![Airflow pipelines list](docs/images/airflow_dags.png)
 
-All four DAGs are active and healthy in Airflow:
+The helper code that all four pipelines share is in [dags/common/](dags/common/), one file per job:
+settings ([config.py](dags/common/config.py)), files ([storage.py](dags/common/storage.py)),
+cleaning ([cleaning.py](dags/common/cleaning.py)), bookmarks ([watermarks.py](dags/common/watermarks.py)),
+data checks ([checks.py](dags/common/checks.py)), database ([database.py](dags/common/database.py),
+[loading.py](dags/common/loading.py)), health checks ([health.py](dags/common/health.py),
+[health_minio.py](dags/common/health_minio.py), [health_database.py](dags/common/health_database.py))
+and emails ([alerts.py](dags/common/alerts.py)).
 
-![Airflow DAGs list](docs/images/airflow_dags.png)
+## 4. How the platform stays reliable
 
-## 4. Reliability
-
-| Requirement | How it works | Where |
+| What could go wrong | What the platform does | Where |
 |---|---|---|
-| Watermarking | Ingest watermark (in MinIO) never moves past a failed file; event-time watermark (newest order minus 48 hours) marks late orders; daily-totals watermark updates only the days that changed | [watermarks.py](dags/common/watermarks.py) |
-| Idempotency | File fingerprint (etag) checked in `etl_file_log`; `ON CONFLICT (order_id)`; one transaction per batch | [loading.py](dags/common/loading.py), [database.py](dags/common/database.py) |
-| Database offline | Batches wait in the MinIO outbox; connections retry with growing waits; loading resumes by itself | [storage.py](dags/common/storage.py), [database.py](dags/common/database.py) |
-| Anomaly detection | Reject, late and duplicate rates, file volume (robust z-score), price outliers, schema drift, empty fields, new categories; critical problems quarantine the batch | [checks.py](dags/common/checks.py) |
-| Proactive monitoring | Early warnings (for example at 50% of the 30-minute freshness limit) and days until the disk fills | [health_minio.py](dags/common/health_minio.py), [health_database.py](dags/common/health_database.py) |
-| Read/write separation | Airflow writes to the primary; Metabase reads the replica with a read-only `analyst` user | [01-init-warehouse.sh](config/postgres/warehouse-init/01-init-warehouse.sh), [entrypoint.sh](config/postgres/replica/entrypoint.sh) |
+| The same file is sent twice | Every file has a fingerprint. A file already saved is skipped, and a repeated order updates the old one instead of making a copy | [loading.py](dags/common/loading.py) |
+| Work stops halfway | Bookmarks (watermarks) remember how far the work got. A file that failed is tried again, never skipped | [watermarks.py](dags/common/watermarks.py) |
+| The database is switched off | Clean data waits safely in the outbox. The platform keeps trying to connect, then saves everything by itself when the database is back | [database.py](dags/common/database.py), [storage.py](dags/common/storage.py) |
+| A file contains bad data | Checks look for broken rows, strange prices, too many late orders and missing columns. Small problems are recorded as warnings; serious ones stop the file from being saved | [checks.py](dags/common/checks.py) |
+| A problem builds up slowly | Health checks warn early, for example when data has waited half of its 30-minute limit, or when the disk will be full in under 14 days | [health_minio.py](dags/common/health_minio.py), [health_database.py](dags/common/health_database.py) |
+| Heavy charts slow down saving | Dashboards read a live copy of the database with a read-only login; only the pipeline writes to the main database | [01-init-warehouse.sh](config/postgres/warehouse-init/01-init-warehouse.sh), [entrypoint.sh](config/postgres/replica/entrypoint.sh) |
 
 ## 5. Dashboards
 
-The setup script ([setup_metabase.py](config/metabase/setup_metabase.py)) builds both dashboards
-automatically: 22 charts, all reading from the replica. Open them at http://localhost:3000 under
-**Our analytics**.
+Two dashboards (22 charts) are built automatically. Both read from the copy of the database. Open
+them at http://localhost:3000 under **Our analytics**.
 
-### Sales Performance
+### Sales Performance: how the business is doing
 
-Charts defined in [sales_questions.py](config/metabase/sales_questions.py).
+The test data showed **478.3k in revenue** from **3,441 completed orders** by **375 customers**. An
+average order was **$139.01**, and **12.49%** of orders were cancelled or refunded. The jump at the
+end of the daily revenue line is caused by the test data: 90 days of history spread thinly, then a
+full day of orders added at once. Charts are defined in
+[sales_questions.py](config/metabase/sales_questions.py).
 
-The test data gave 478.3k revenue from 3,441 completed orders by 375 customers, an average order of
-$139.01 and a 12.49% cancel or refund rate. The jump at the end of the daily revenue line comes from
-the test data: 90 days of history spread thinly, then today's 1,500 orders on one or two days.
+The headline numbers and revenue per day:
 
-![Sales KPIs and daily revenue](docs/images/sales_kpis.png)
+![Sales headline numbers and daily revenue](docs/images/sales_kpis.png)
+
+Which product types and which sales channels (shop, website, app, marketplace) bring the most money:
 
 ![Revenue by category and by channel](docs/images/sales_category_channel.png)
 
+Which countries and which products sell the most:
+
 ![Revenue by country and top 10 products](docs/images/sales_country_products.png)
+
+Revenue per month, and the list of files the pipeline has processed:
 
 ![Monthly revenue and pipeline runs](docs/images/sales_monthly_runs.png)
 
-### Platform Health
+### Platform Health: is the platform working?
 
-Charts defined in [health_questions.py](config/metabase/health_questions.py).
+All **16 health checks** were "ok". After the bad-data tests, the dashboard showed two warnings
+(files saved but flagged) and one critical problem (a file held back). Charts are defined in
+[health_questions.py](config/metabase/health_questions.py).
 
-All 16 health checks were `ok`. After the anomaly tests, the dashboard showed two price warnings
-(the files were loaded and flagged) and one critical problem (the file was quarantined).
+The latest result of every health check:
 
 ![Platform status](docs/images/health_status.png)
 
-![Anomalies per day and late orders per day](docs/images/health_anomalies.png)
+Data problems per day (yellow = warning, purple = critical), and orders that arrived late:
 
-![Recent anomalies](docs/images/health_recent_anomalies.png)
+![Data problems per day and late orders](docs/images/health_anomalies.png)
 
-![Warehouse latency and freshness](docs/images/health_latency.png)
+The most recent data problems, with the file each came from:
 
-## 6. Alerts
+![Recent data problems](docs/images/health_recent_anomalies.png)
 
-Alerts go to Mailpit (http://localhost:8025), a test mailbox inside Docker, so no real email account
-is used. Each health check sends one email listing every new problem, and one when things are fixed.
-A quarantined batch and a failed task each send their own email. The same alert is not repeated for
-30 minutes. The code is in [alerts.py](dags/common/alerts.py).
+How fast the database answers, and how close the data came to being too old:
 
-| Event | Level |
+![Database speed and data freshness](docs/images/health_latency.png)
+
+## 6. Alert emails
+
+Alerts go to Mailpit (http://localhost:8025), a test mailbox inside the platform, so no real email
+account is used. Each health check sends **one** email listing every new problem, and one more when
+the problems are fixed. The same alert is not repeated for 30 minutes. The code is in
+[alerts.py](dags/common/alerts.py).
+
+| When | Level |
 |---|---|
-| Bad data quarantined | CRITICAL |
-| Health check problems (database down, replica behind, data waiting too long) | CRITICAL or WARNING |
-| Problems fixed | RESOLVED |
-| A pipeline task fails | WARNING, or CRITICAL when the database is the cause |
-| Daily summary | every morning at 08:00 Juba time |
+| A bad file is held back | CRITICAL |
+| A health check finds problems (database off, copy falling behind, data waiting too long) | CRITICAL or WARNING |
+| The problems are fixed | RESOLVED |
+| A step of a pipeline fails | WARNING, or CRITICAL when the database is the cause |
+| Every morning at 08:00 Juba time | daily summary |
 
-The quarantine alert for the `bad_batch` test file (80.4% invalid rows):
+The email sent when a test file with **80.4% broken rows** was held back:
 
-![CRITICAL email: bad data quarantined](docs/images/alert_quarantine.png)
+![Email: bad data held back](docs/images/alert_quarantine.png)
 
-The daily summary email:
+The morning summary email:
 
 ![Daily summary email](docs/images/alert_daily_summary.png)
 
-## 7. Testing and problems fixed
+## 7. How I proved it works
 
-The code passes 57 unit tests and 13 end-to-end tests, run against a live Airflow scheduler with a
-real primary and replica database. The end-to-end tests include a database outage: data waits in
-MinIO and loads by itself when the database returns.
+I ran these tests on the running platform:
+
+| Test | What happened |
+|---|---|
+| Start from empty and send 5 files (4,500 records) | 4,221 records saved, 287 broken records set aside, each file saved once |
+| Count again 10 minutes later, with no new files | Same numbers: nothing was saved twice |
+| Send a file where 8% of prices are 10 times too high | Saved, and flagged as a warning |
+| Send a file where 80.4% of records are broken | Held back, and a CRITICAL email was sent |
+| Switch the database off, then on again | One email when it went off, one when it came back, and no data lost |
+
+The code also has **57 small automatic tests** (each checks one piece) and **13 large tests** (each
+runs the whole platform, including switching the database off). They run on every upload to GitHub.
 
 | Tests | Files |
 |---|---|
-| Unit tests | [test_cleaning.py](tests/unit/test_cleaning.py), [test_checks.py](tests/unit/test_checks.py), [test_watermarks.py](tests/unit/test_watermarks.py), [test_generator.py](tests/unit/test_generator.py), [test_database_health_alerts.py](tests/unit/test_database_health_alerts.py), [test_dag_integrity.py](tests/unit/test_dag_integrity.py) |
-| End-to-end tests | [test_data_flow.py](tests/integration/test_data_flow.py), [test_outage.py](tests/integration/test_outage.py), [helpers.py](tests/integration/helpers.py) |
-| Test setup | [conftest.py](tests/conftest.py), [requirements.txt](tests/requirements.txt), [pyproject.toml](pyproject.toml) |
-| CI pipeline | [main.yml](.github/workflows/main.yml) |
+| Small tests | [test_cleaning.py](tests/unit/test_cleaning.py), [test_checks.py](tests/unit/test_checks.py), [test_watermarks.py](tests/unit/test_watermarks.py), [test_generator.py](tests/unit/test_generator.py), [test_database_health_alerts.py](tests/unit/test_database_health_alerts.py), [test_dag_integrity.py](tests/unit/test_dag_integrity.py) |
+| Large tests | [test_data_flow.py](tests/integration/test_data_flow.py), [test_outage.py](tests/integration/test_outage.py), [helpers.py](tests/integration/helpers.py) |
+| Test settings | [conftest.py](tests/conftest.py), [requirements.txt](tests/requirements.txt), [pyproject.toml](pyproject.toml) |
+| Automatic checks on GitHub | [main.yml](.github/workflows/main.yml) |
 
-| Test on the running platform | Result |
-|---|---|
-| Clean start, 5 files (4,500 rows) | 4,221 rows loaded, 287 rejected, each file loaded once |
-| Count again 10 minutes later, no new files | Unchanged: nothing loaded twice |
-| `price_spike` file (8% of prices 10 times too high) | Loaded, flagged as a warning |
-| `bad_batch` file (80.4% invalid rows) | Quarantined, CRITICAL email sent |
-| Database stopped, then started | One CRITICAL email, then one RESOLVED email |
+## 8. Automatic checks and delivery (CI/CD)
 
-| Problem found | Cause | Fix |
+In plain words: **CI** (continuous integration) means every time code is uploaded to GitHub, a robot
+checks that nothing is broken. **CD** (continuous delivery) means that when the checks pass, the robot
+also packs the new version and installs it on a test server. Both are written in one file,
+[.github/workflows/main.yml](.github/workflows/main.yml), and GitHub runs it by itself.
+
+```mermaid
+flowchart LR
+    U[Code uploaded<br/>to GitHub] --> L[1. Lint<br/>style checks]
+    U --> T[2. Unit tests<br/>57 quick tests]
+    L --> B[3. Build<br/>3 Docker images]
+    B --> I[4. Full platform test<br/>data flow + outage]
+    T --> I
+    I --> D[5. Deploy<br/>to test server]
+```
+
+| Step | What it checks or does | Type |
 |---|---|---|
-| Failed-task emails every 5 minutes | `move_watermark` in [sales_ingest_dag.py](dags/sales_ingest_dag.py) crashed when no new files arrived | The step now skips when there is nothing new |
-| Too many alert emails | One email per check, plus a repeat of failed-task emails | One email per health check ([platform_health_dag.py](dags/platform_health_dag.py)); the duplicate check was removed |
-| Metabase would not start | Bug in v0.50.20 needing superuser rights | Pinned the patched v0.50.20.3 in [docker-compose.yml](docker-compose.yml) |
-| MinIO image unavailable | MinIO removed its Docker images in 2026 | Switched to Silo, a free build of MinIO |
-| Personal email in alerts and screenshots | Gmail used for testing | Mailpit test mailbox; screenshots covered |
+| 1. Lint | Python style ([ruff](pyproject.toml)), the three Dockerfiles, the shell scripts and [docker-compose.yml](docker-compose.yml) | CI |
+| 2. Unit tests | Runs the 57 quick tests in [tests/unit/](tests/unit/) | CI |
+| 3. Build | Builds the Airflow, data generator and Metabase setup images, and checks that all 4 pipelines load | CI |
+| 4. Full platform test | Starts every service, sends sales files, checks they reach the database and the dashboards, then switches the database off and on ([tests/integration/](tests/integration/)) | CI |
+| 5. Deploy | Publishes the images and installs the new version on a test server | CD |
 
-The alerts caught the first bug before the switch to Mailpit (these came from a Gmail test, address
-covered). Each failed run sent a WARNING:
+The later steps only start when the earlier ones pass, so broken code never gets deployed.
 
-![WARNING email: move_watermark task failed](docs/images/alert_task_failed_warning.png)
+**Where to see it:** open the repository on GitHub and click the **Actions** tab. Each upload shows
+one run, with a green tick when every step passes or a red cross on the step that failed. Click a
+step to read its log.
 
-Then the health check sent a CRITICAL for too many failed tasks:
+**Steps 1 to 4 (CI) run on every upload, on every branch.** Step 5 (CD) runs only on the `main` branch
+and only once a test server is set up in GitHub (Settings → Environments → `test`, with the secrets
+`TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY` and `TEST_ENV_FILE`). On the `mini-data-platform` branch,
+step 5 is skipped on purpose, so nothing is published by accident.
 
-![CRITICAL email: 12 failed tasks in the last hour](docs/images/alert_failed_tasks_critical.png)
+## 9. Problems I found and fixed
 
-The first email test, before Mailpit:
+| Problem | Why it happened | How I fixed it |
+|---|---|---|
+| A warning email every 5 minutes | When no new files arrived, one step in [sales_ingest_dag.py](dags/sales_ingest_dag.py) crashed instead of doing nothing | The step now simply skips when there is nothing new |
+| Too many alert emails | Every check sent its own email, and some problems were reported twice | One email per health check ([platform_health_dag.py](dags/platform_health_dag.py)); the repeated check was removed |
+| The dashboard tool would not start | A known bug in Metabase v0.50.20 | Switched to the fixed version v0.50.20.3 in [docker-compose.yml](docker-compose.yml) |
+| The file storage tool could not be downloaded | MinIO stopped sharing its ready-made images in 2026 | Switched to Silo, a free copy of MinIO |
+| A personal email address in alerts and screenshots | Gmail was used for the first tests | Switched to the Mailpit test mailbox and covered the address in the screenshots |
 
-![Test email](docs/images/email_test.png)
+The alerts found the first problem on their own. These came from the early Gmail test (the address
+is covered). Each failed run sent a warning:
 
-## 8. Next improvements
+![Warning email: a step failed](docs/images/alert_task_failed_warning.png)
 
-- **Faster pickup:** MinIO bucket notifications could start the pipeline the moment a file lands.
-- **Replay quarantine:** a small DAG to reload a quarantined batch after someone approves it.
-- **dbt for the views:** versioned SQL models with built-in tests.
-- **Clearer daily report:** separate processed-on-the-day figures from orders-dated-that-day.
-- **Version upgrades:** Airflow 3 and a newer Metabase, each as its own project.
-- **Real email for production:** a dedicated platform mail account, never a personal one.
+Then a critical email reported too many failures in one hour:
 
-See the [README](README.md) for how to start and use the platform.
+![Critical email: 12 failures in the last hour](docs/images/alert_failed_tasks_critical.png)
+
+The first test email, before the switch to Mailpit:
+
+![First test email](docs/images/email_test.png)
+
+## 10. Words used in this report
+
+| Word | Meaning |
+|---|---|
+| **Data platform** | A set of programs that collect, clean, store and show data automatically |
+| **Pipeline** | A chain of automatic steps that moves data from where it arrives to where it is used |
+| **DAG** | Airflow's name for one pipeline |
+| **CSV file** | A simple table saved as text, like a spreadsheet |
+| **Database** | A program that stores tables and answers questions about them quickly |
+| **Replica (copy)** | A live copy of the database, kept up to date every second, used only for reading |
+| **Dashboard** | A page of charts that updates itself |
+| **Watermark (bookmark)** | A note of how far the work got, so nothing is missed or done twice |
+| **Idempotent** | Doing the same thing twice gives the same result as doing it once |
+| **Anomaly** | Data that looks wrong or unusual |
+| **Quarantine** | Setting a bad file aside instead of saving it |
+| **Outbox** | A waiting area for clean data, used while the database is busy or off |
+| **Docker / container** | A way to pack a program with everything it needs, so it runs the same anywhere |
+| **CI/CD** | Automatic checks that run every time the code is uploaded |
+| **Revenue** | Money from completed sales |
+
+## 11. Project structure
+
+Click any folder or file to open it.
+
+- **[.github/workflows/](.github/workflows/)**: GitHub Actions
+  - [main.yml](.github/workflows/main.yml): CI/CD: lint, tests, image builds, deploy test
+- **[config/](config/)**: Docker setup for each service
+  - **[airflow/](config/airflow/)**: Airflow image
+    - [Dockerfile](config/airflow/Dockerfile): builds the Airflow image with our code
+    - [requirements.txt](config/airflow/requirements.txt): extra Python packages for Airflow
+  - **[metabase/](config/metabase/)**: builds the dashboards automatically
+    - [Dockerfile](config/metabase/Dockerfile): image for the setup job
+    - [setup_metabase.py](config/metabase/setup_metabase.py): main steps: log in, connect, build dashboards
+    - [metabase_api.py](config/metabase/metabase_api.py): small helpers that call the Metabase API
+    - [sales_questions.py](config/metabase/sales_questions.py): the 12 Sales Performance charts
+    - [health_questions.py](config/metabase/health_questions.py): the 10 Platform Health charts
+  - **[postgres/](config/postgres/)**: database start-up scripts
+    - **[meta-init/](config/postgres/meta-init/)**: Airflow and Metabase databases
+      - [01-create-databases.sh](config/postgres/meta-init/01-create-databases.sh): creates their databases and users
+    - **[warehouse-init/](config/postgres/warehouse-init/)**: sales database
+      - [01-init-warehouse.sh](config/postgres/warehouse-init/01-init-warehouse.sh): roles: read-write, read-only, replication
+    - **[replica/](config/postgres/replica/)**: read replica
+      - [entrypoint.sh](config/postgres/replica/entrypoint.sh): copies the primary and keeps it in sync
+- **[dags/](dags/)**: the Airflow pipelines
+  - [.airflowignore](dags/.airflowignore): tells Airflow to skip common/ and sql/
+  - [sales_ingest_dag.py](dags/sales_ingest_dag.py): step 1: find + clean new files, put them in the outbox
+  - [sales_load_dag.py](dags/sales_load_dag.py): step 2: outbox, checks, database
+  - [platform_health_dag.py](dags/platform_health_dag.py): health checks every 2 minutes
+  - [daily_report_dag.py](dags/daily_report_dag.py): summary email every morning
+  - **[common/](dags/common/)**: helper code shared by the DAGs
+    - [__init__.py](dags/common/__init__.py): marks the folder as a Python package
+    - [config.py](dags/common/config.py): ALL settings and limits
+    - [storage.py](dags/common/storage.py): MinIO: list, read, write, move files; the outbox
+    - [cleaning.py](dags/common/cleaning.py): the cleaning rules
+    - [checks.py](dags/common/checks.py): data checks (anomaly detection)
+    - [watermarks.py](dags/common/watermarks.py): the three watermarks
+    - [database.py](dags/common/database.py): connect (with retries) and read
+    - [loading.py](dags/common/loading.py): save batches, daily totals, health results
+    - [health.py](dags/common/health.py): health check basics
+    - [health_minio.py](dags/common/health_minio.py): checks on MinIO and data freshness
+    - [health_database.py](dags/common/health_database.py): checks on the databases and replication
+    - [alerts.py](dags/common/alerts.py): email alerts
+  - **[sql/](dags/sql/)**: database objects
+    - [warehouse_schema.sql](dags/sql/warehouse_schema.sql): tables and views
+- **[data_generator/](data_generator/)**: makes fake sales files (with deliberate mistakes)
+  - [Dockerfile](data_generator/Dockerfile): image for the generator
+  - [requirements.txt](data_generator/requirements.txt): its Python packages
+  - [generate_sales.py](data_generator/generate_sales.py): main program and command options
+  - [catalog.py](data_generator/catalog.py): products, countries, test anomaly types
+  - [orders.py](data_generator/orders.py): makes customers and orders
+  - [mistakes.py](data_generator/mistakes.py): adds mistakes on purpose
+  - [output.py](data_generator/output.py): writes CSV files to MinIO or a folder
+- **[docs/images/](docs/images/)**: screenshots used in REPORT.md and README.md
+- **[scripts/](scripts/)**: helper scripts
+  - [wait_for_stack.sh](scripts/wait_for_stack.sh): waits until every service is healthy
+- **[tests/](tests/)**: unit tests + end-to-end tests
+  - [conftest.py](tests/conftest.py): shared test setup
+  - [requirements.txt](tests/requirements.txt): packages needed for the tests
+  - **[unit/](tests/unit/)**: quick tests, no Docker needed
+    - [test_cleaning.py](tests/unit/test_cleaning.py): cleaning rules
+    - [test_checks.py](tests/unit/test_checks.py): anomaly checks
+    - [test_watermarks.py](tests/unit/test_watermarks.py): watermarks
+    - [test_generator.py](tests/unit/test_generator.py): data generator
+    - [test_database_health_alerts.py](tests/unit/test_database_health_alerts.py): database retries, health checks, emails
+    - [test_dag_integrity.py](tests/unit/test_dag_integrity.py): all 4 DAGs load without errors
+  - **[integration/](tests/integration/)**: tests on the running platform
+    - [helpers.py](tests/integration/helpers.py): shared helpers
+    - [test_data_flow.py](tests/integration/test_data_flow.py): the whole data flow, file to dashboard
+    - [test_outage.py](tests/integration/test_outage.py): the database goes down and comes back
+- [.env.example](.env.example): settings template, copied to .env (never committed)
+- [.gitattributes](.gitattributes): line endings for Windows and Linux
+- [.gitignore](.gitignore): files git ignores (.env, caches)
+- [docker-compose.yml](docker-compose.yml): starts every service
+- [Makefile](Makefile): short commands (make up, make test-unit...)
+- [pyproject.toml](pyproject.toml): code style settings (ruff)
+- [README.md](README.md): how to start and use the platform
+- [REPORT.md](REPORT.md): project report with screenshots
+
+## 12. Next improvements
+
+- **Faster pickup:** start the pipeline the moment a file arrives, instead of every 5 minutes.
+- **Second chance for held-back files:** a simple way to load a quarantined file once someone
+  has checked it.
+- **Tidier reporting tables:** use a tool called dbt to manage and test the reporting tables.
+- **Clearer morning email:** separate "files processed that day" from "orders made that day".
+- **Newer versions:** move to Airflow 3 and a newer Metabase, each as its own project.
+- **Real email:** use a mail account made for the platform, never a personal one.
