@@ -1,0 +1,273 @@
+name: CI/CD
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.11"
+  REGISTRY: ghcr.io
+
+permissions:
+  contents: read
+
+jobs:
+  # CI 1: static checks – Python, Dockerfiles, shell, compose, workflow
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Ruff (Python lint)
+        run: |
+          pip install ruff==0.8.4
+          ruff check .
+          ruff format --check .
+
+      - name: Hadolint – Airflow image
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: config/airflow/Dockerfile
+      - name: Hadolint – data generator image
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: data_generator/Dockerfile
+      - name: Hadolint – Metabase setup image
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: config/metabase/Dockerfile
+
+      - name: ShellCheck
+        run: shellcheck config/postgres/*/*.sh scripts/*.sh
+
+      - name: Validate docker-compose.yml
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          docker compose --profile generator --profile setup config --quiet
+
+  # CI 2: unit tests (transform logic, generator) – fast, no containers
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+      - run: pip install -r tests/requirements.txt
+      - run: pytest tests/unit -v
+
+  # CI 3: build every custom image; check DAGs parse inside the real Airflow
+  # image; push to GHCR on main so the CD job can deploy exactly these images.
+  build:
+    name: Build ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    needs: [lint]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: airflow
+            context: .
+            dockerfile: config/airflow/Dockerfile
+          - service: data-generator
+            context: data_generator
+            dockerfile: data_generator/Dockerfile
+          - service: metabase-setup
+            context: config/metabase
+            dockerfile: config/metabase/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name
+        id: img
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "name=${REGISTRY}/${owner}/mdp-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (and push on main)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          load: true
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: |
+            ${{ steps.img.outputs.name }}:${{ github.sha }}
+            ${{ steps.img.outputs.name }}:latest
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: DAG integrity check (inside Airflow image)
+        if: matrix.service == 'airflow'
+        run: |
+          docker run --rm --entrypoint python "${{ steps.img.outputs.name }}:${{ github.sha }}" -c "
+          from airflow.models import DagBag
+          bag = DagBag('/opt/airflow/dags', include_examples=False)
+          assert not bag.import_errors, bag.import_errors
+          assert set(bag.dag_ids) == {'sales_ingest', 'sales_load', 'platform_health', 'daily_report'}, bag.dag_ids
+          print('DAGs OK:', bag.dag_ids)"
+
+  # Data-flow validation: spin up the whole platform and push data through
+  # MinIO -> Airflow -> PostgreSQL (primary -> replica) -> Metabase (API),
+  # then take the primary offline and prove nothing is lost.
+  integration-tests:
+    name: Data flow integration test
+    runs-on: ubuntu-latest
+    needs: [build, unit-tests]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          echo "AIRFLOW_UID=$(id -u)" >> .env
+          key=$(python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          sed -i "s|^AIRFLOW_FERNET_KEY=.*|AIRFLOW_FERNET_KEY=$key|" .env
+          pip install -r tests/requirements.txt
+
+      - name: Start platform
+        run: |
+          docker compose build
+          docker compose up -d
+          ./scripts/wait_for_stack.sh 600
+
+      - name: Smoke-test the data generator container
+        run: docker compose --profile generator run --rm data-generator --files 1 --rows 100 --seed 1
+
+      - name: "MinIO → Airflow → PostgreSQL primary → replica (+ watermarks, anomalies, health)"
+        env:
+          RUN_INTEGRATION: "1"
+        run: pytest tests/integration -v -m "not metabase and not outage"
+
+      - name: Provision Metabase and verify every question runs
+        run: docker compose --profile setup run --rm metabase-setup --verify
+
+      - name: "PostgreSQL replica → Metabase (API check)"
+        env:
+          RUN_INTEGRATION: "1"
+        run: pytest tests/integration -v -m metabase
+
+      - name: "Chaos: warehouse primary offline → buffer → recover"
+        env:
+          RUN_INTEGRATION: "1"
+        run: pytest tests/integration -v -m outage
+
+      - name: Dump logs on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail=300
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+  # CD: deploy the freshly built images to the test environment (main only).
+  # Configure a GitHub Environment called "test" with secrets:
+  #   TEST_HOST, TEST_USER, TEST_SSH_KEY, TEST_ENV_FILE (full .env contents)
+  # and optionally TEST_PATH (default ~/mini-data-platform).
+  deploy-test:
+    name: Deploy to test environment
+    runs-on: ubuntu-latest
+    needs: [integration-tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment:
+      name: test
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TEST_HOST: ${{ secrets.TEST_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check deployment target is configured
+        id: guard
+        run: |
+          if [ -z "$TEST_HOST" ]; then
+            echo "::warning::TEST_HOST secret not set – skipping deployment."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bundle deployment files
+        if: steps.guard.outputs.enabled == 'true'
+        run: |
+          mkdir -p bundle
+          cp -r docker-compose.yml config dags scripts bundle/
+          printf '%s\n' "${{ secrets.TEST_ENV_FILE }}" > bundle/.env
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            echo "REGISTRY=${REGISTRY}/${owner}"
+            echo "IMAGE_TAG=${GITHUB_SHA}"
+          } >> bundle/.env
+
+      - name: Copy files to test host
+        if: steps.guard.outputs.enabled == 'true'
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.TEST_HOST }}
+          username: ${{ secrets.TEST_USER }}
+          key: ${{ secrets.TEST_SSH_KEY }}
+          source: "bundle/*,bundle/.env"
+          target: ${{ secrets.TEST_PATH || '~/mini-data-platform' }}
+          strip_components: 1
+
+      - name: Pull images and restart services
+        if: steps.guard.outputs.enabled == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_PATH: ${{ secrets.TEST_PATH || '~/mini-data-platform' }}
+        with:
+          host: ${{ secrets.TEST_HOST }}
+          username: ${{ secrets.TEST_USER }}
+          key: ${{ secrets.TEST_SSH_KEY }}
+          envs: GHCR_USER,GHCR_TOKEN,DEPLOY_PATH
+          script: |
+            set -euo pipefail
+            cd "${DEPLOY_PATH/#\~/$HOME}"
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            docker compose --profile generator --profile setup pull
+            docker compose up -d --no-build --remove-orphans
+            ./scripts/wait_for_stack.sh 600
+            docker compose --profile setup run --rm --no-deps metabase-setup
+            docker logout ghcr.io
+            docker image prune -f
