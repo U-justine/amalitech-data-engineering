@@ -162,8 +162,10 @@ services:
   airflow-init:
     <<: *airflow-common
     container_name: mdp-airflow-init
-    entrypoint: /bin/bash
+    # Start through the image's own start script (no "entrypoint:" here). It sets up the
+    # Airflow user for any user id, which GitHub's machines need, then runs this bash script.
     command:
+      - bash
       - -c
       - |
         set -e
