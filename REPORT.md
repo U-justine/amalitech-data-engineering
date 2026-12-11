@@ -11,8 +11,8 @@ and starts with a single command.
 On the final test run it collected **5 sales files**, saved **4,221 clean sales records**, set aside
 **287 broken records**, and refused to load a file that was mostly wrong, sending an email to say so.
 It also kept working when I switched its database off, and caught up by itself when I switched it
-back on. Every upload to GitHub is now checked automatically, and all the checks pass
-(see [section 8](#8-automatic-checks-and-delivery-cicd)).
+back on. Every upload to GitHub is now checked automatically, all the checks pass, and the
+new version is then published by itself (see [section 8](#8-automatic-checks-and-delivery-cicd)).
 
 No coding knowledge is needed to read this report. Technical words are explained in
 [Words used in this report](#10-words-used-in-this-report). The README explains how to run it:
@@ -296,6 +296,14 @@ What this taught me: a project that works on my own computer can still fail on a
 differences here were the file marks from Windows, the user number, and the speed of the machine.
 That is exactly why CI runs every check on a clean machine after every upload.
 
+**CD runs too.** At first CD never started: it waited for CI to pass on the `main` branch, and
+GitHub only listens for that kind of start signal when the file is on `main`. Now the last job of
+[ci.yml](.github/workflows/ci.yml) starts [cd.yml](.github/workflows/cd.yml) directly. In run 7,
+after every check passed, CD published the 3 images (Publish airflow, data-generator and
+metabase-setup) and the Deploy step finished with the warning that no test server is set up yet:
+
+![CI run 7: all checks passed, then CD published the 3 images and ran the Deploy step](docs/images/cd_first_run.png)
+
 ## 9. Problems I found and fixed
 
 | Problem | Why it happened | How I fixed it |
@@ -307,6 +315,7 @@ That is exactly why CI runs every check on a clean machine after every upload.
 | The first CI/CD run failed at Lint | The new required Airflow key was missing in the Lint step's settings | Lint now makes a key before checking [docker-compose.yml](docker-compose.yml) |
 | CI: Linux refused to run the start-up scripts | Files saved on Windows lose the "can be run" mark | Marked them as runnable in Git |
 | CI: Airflow setup failed on GitHub | GitHub runs programs as a different user, and the setup job skipped the step that handles that | The setup job uses Airflow's own start script ([docker-compose.yml](docker-compose.yml)) |
+| CD never started | CD waited for CI on `main`, but its file is only on this lab's branch | [ci.yml](.github/workflows/ci.yml) now starts [cd.yml](.github/workflows/cd.yml) after all checks pass |
 | CI: one test failed on GitHub only | The test checked the daily totals before they were ready on the slower machine | The test now waits for them ([test_data_flow.py](tests/integration/test_data_flow.py)) |
 | A personal email address in alerts and screenshots | Gmail was used for the first tests | Switched to the Mailpit test mailbox and covered the address in the screenshots |
 
@@ -426,10 +435,6 @@ Click any folder or file to open it.
 
 The next steps for CI/CD, in order:
 
-- **Check CD (steps 5 and 6).** CD used to start only after CI passed on the `main` branch, and
-  [cd.yml](.github/workflows/cd.yml) lives only on this lab's branch, so it never ran. Now
-  [ci.yml](.github/workflows/ci.yml) starts CD straight after every check passes. The next step is
-  to confirm that the 3 images appear under **Packages** on GitHub.
 - **Add a test server for step 6.** Step 6 needs a real server and four secrets in GitHub
   (`TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY`, `TEST_ENV_FILE`). Until then it is skipped with a warning.
 - **Make CI faster.** Save the built images between runs so each run takes less than 6 minutes.
