@@ -247,7 +247,8 @@ make db-up                      # saved by itself → email: fixed
 Click any folder or file to open it.
 
 - **[.github/workflows/](.github/workflows/)**: GitHub Actions
-  - [main.yml](.github/workflows/main.yml): CI/CD: lint, tests, image builds, deploy test
+  - [ci.yml](.github/workflows/ci.yml): CI: lint, tests, image builds, full platform test
+  - [cd.yml](.github/workflows/cd.yml): CD: publish the images, deploy to the test server
 - **[config/](config/)**: Docker setup for each service
   - **[airflow/](config/airflow/)**: Airflow image
     - [Dockerfile](config/airflow/Dockerfile): builds the Airflow image with our code
@@ -344,37 +345,47 @@ GitHub runs all of these automatically on every upload: see
 
 In plain words: **CI** (continuous integration) means every time code is uploaded to GitHub, a robot
 checks that nothing is broken. **CD** (continuous delivery) means that when the checks pass, the robot
-also packs the new version and installs it on a test server. Both are written in one file,
-[.github/workflows/main.yml](.github/workflows/main.yml), and GitHub runs it by itself.
+also packs the new version and installs it on a test server. They are two separate files, and
+GitHub runs them by itself:
+
+- [.github/workflows/ci.yml](.github/workflows/ci.yml): **CI**, the checks (steps 1 to 4)
+- [.github/workflows/cd.yml](.github/workflows/cd.yml): **CD**, publish and install (steps 5 and 6)
 
 ```mermaid
 flowchart LR
-    U[Code uploaded<br/>to GitHub] --> L[1. Lint<br/>style checks]
-    U --> T[2. Unit tests<br/>57 quick tests]
-    L --> B[3. Build<br/>3 Docker images]
-    B --> I[4. Full platform test<br/>data flow + outage]
-    T --> I
-    I --> D[5. Deploy<br/>to test server]
+    subgraph CI [CI: ci.yml, every upload]
+        L[1. Lint<br/>style checks] --> B[3. Build<br/>3 Docker images]
+        T[2. Unit tests<br/>57 quick tests] --> I
+        B --> I[4. Full platform test<br/>data flow + outage]
+    end
+    subgraph CD [CD: cd.yml, main branch only]
+        P[5. Publish<br/>images to GitHub] --> D[6. Deploy<br/>to test server]
+    end
+    U[Code uploaded<br/>to GitHub] --> L
+    U --> T
+    I -->|all passed on main| P
 ```
 
-| Step | What it checks or does | Type |
+| Step | What it checks or does | File |
 |---|---|---|
-| 1. Lint | Python style ([ruff](pyproject.toml)), the three Dockerfiles, the shell scripts and [docker-compose.yml](docker-compose.yml) | CI |
-| 2. Unit tests | Runs the 57 quick tests in [tests/unit/](tests/unit/) | CI |
-| 3. Build | Builds the Airflow, data generator and Metabase setup images, and checks that all 4 pipelines load | CI |
-| 4. Full platform test | Starts every service, sends sales files, checks they reach the database and the dashboards, then switches the database off and on ([tests/integration/](tests/integration/)) | CI |
-| 5. Deploy | Publishes the images and installs the new version on a test server | CD |
+| 1. Lint | Python style ([ruff](pyproject.toml)), the three Dockerfiles, the shell scripts and [docker-compose.yml](docker-compose.yml) | [ci.yml](.github/workflows/ci.yml) |
+| 2. Unit tests | Runs the 57 quick tests in [tests/unit/](tests/unit/) | [ci.yml](.github/workflows/ci.yml) |
+| 3. Build | Builds the Airflow, data generator and Metabase setup images, and checks that all 4 pipelines load | [ci.yml](.github/workflows/ci.yml) |
+| 4. Full platform test | Starts every service, sends sales files, checks they reach the database and the dashboards, then switches the database off and on ([tests/integration/](tests/integration/)) | [ci.yml](.github/workflows/ci.yml) |
+| 5. Publish | Builds the 3 images from the exact version CI tested and publishes them to GitHub Packages | [cd.yml](.github/workflows/cd.yml) |
+| 6. Deploy | Installs the new version on the test server | [cd.yml](.github/workflows/cd.yml) |
 
-The later steps only start when the earlier ones pass, so broken code never gets deployed.
+CD only starts when CI has **passed** on the `main` branch, so broken code is never published or
+installed.
 
-**Where to see it:** open the repository on GitHub and click the **Actions** tab. Each upload shows
-one run, with a green tick when every step passes or a red cross on the step that failed. Click a
-step to read its log.
+**Where to see it:** open the repository on GitHub and click the **Actions** tab. On the left there
+are two workflows, **CI** and **CD**. Each upload shows one CI run, with a green tick when every step
+passes or a red cross on the step that failed. Click a step to read its log.
 
-**Steps 1 to 4 (CI) run on every upload, on every branch.** Step 5 (CD) runs only on the `main` branch
-and only once a test server is set up in GitHub (Settings → Environments → `test`, with the secrets
-`TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY` and `TEST_ENV_FILE`). On the `mini-data-platform` branch,
-step 5 is skipped on purpose, so nothing is published by accident.
+**On the `mini-data-platform` branch only CI runs.** CD runs on the `main` branch, after CI passes.
+Step 6 also needs a test server set up in GitHub (Settings → Environments → `test`, with the secrets
+`TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY` and `TEST_ENV_FILE`). Without a server it is skipped with a
+warning, so nothing is installed by accident.
 
 ## Troubleshooting
 

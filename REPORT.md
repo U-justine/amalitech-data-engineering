@@ -47,7 +47,7 @@ the checks with GitHub Actions.
 | Database (PostgreSQL) | `localhost:5432` (main) and `localhost:5433` (copy): database ports, not web pages | [warehouse_schema.sql](dags/sql/warehouse_schema.sql) |
 | Dashboards (Metabase) | http://localhost:3000 | [setup_metabase.py](config/metabase/setup_metabase.py) |
 | Alert mailbox (Mailpit) | http://localhost:8025 | [alerts.py](dags/common/alerts.py) |
-| Automatic checks (CI/CD) | GitHub → **Actions** tab | [main.yml](.github/workflows/main.yml) |
+| Automatic checks (CI/CD) | GitHub → **Actions** tab | [ci.yml](.github/workflows/ci.yml), [cd.yml](.github/workflows/cd.yml) |
 
 Everything starts from one file, [docker-compose.yml](docker-compose.yml). The settings template is
 [.env.example](.env.example).
@@ -215,45 +215,55 @@ runs the whole platform, including switching the database off). They run on ever
 | Small tests | [test_cleaning.py](tests/unit/test_cleaning.py), [test_checks.py](tests/unit/test_checks.py), [test_watermarks.py](tests/unit/test_watermarks.py), [test_generator.py](tests/unit/test_generator.py), [test_database_health_alerts.py](tests/unit/test_database_health_alerts.py), [test_dag_integrity.py](tests/unit/test_dag_integrity.py) |
 | Large tests | [test_data_flow.py](tests/integration/test_data_flow.py), [test_outage.py](tests/integration/test_outage.py), [helpers.py](tests/integration/helpers.py) |
 | Test settings | [conftest.py](tests/conftest.py), [requirements.txt](tests/requirements.txt), [pyproject.toml](pyproject.toml) |
-| Automatic checks on GitHub | [main.yml](.github/workflows/main.yml) |
+| Automatic checks on GitHub | [ci.yml](.github/workflows/ci.yml), [cd.yml](.github/workflows/cd.yml) |
 
 ## 8. Automatic checks and delivery (CI/CD)
 
 In plain words: **CI** (continuous integration) means every time code is uploaded to GitHub, a robot
 checks that nothing is broken. **CD** (continuous delivery) means that when the checks pass, the robot
-also packs the new version and installs it on a test server. Both are written in one file,
-[.github/workflows/main.yml](.github/workflows/main.yml), and GitHub runs it by itself.
+also packs the new version and installs it on a test server. They are two separate files, and
+GitHub runs them by itself:
+
+- [.github/workflows/ci.yml](.github/workflows/ci.yml): **CI**, the checks (steps 1 to 4)
+- [.github/workflows/cd.yml](.github/workflows/cd.yml): **CD**, publish and install (steps 5 and 6)
 
 ```mermaid
 flowchart LR
-    U[Code uploaded<br/>to GitHub] --> L[1. Lint<br/>style checks]
-    U --> T[2. Unit tests<br/>57 quick tests]
-    L --> B[3. Build<br/>3 Docker images]
-    B --> I[4. Full platform test<br/>data flow + outage]
-    T --> I
-    I --> D[5. Deploy<br/>to test server]
+    subgraph CI [CI: ci.yml, every upload]
+        L[1. Lint<br/>style checks] --> B[3. Build<br/>3 Docker images]
+        T[2. Unit tests<br/>57 quick tests] --> I
+        B --> I[4. Full platform test<br/>data flow + outage]
+    end
+    subgraph CD [CD: cd.yml, main branch only]
+        P[5. Publish<br/>images to GitHub] --> D[6. Deploy<br/>to test server]
+    end
+    U[Code uploaded<br/>to GitHub] --> L
+    U --> T
+    I -->|all passed on main| P
 ```
 
-| Step | What it checks or does | Type |
+| Step | What it checks or does | File |
 |---|---|---|
-| 1. Lint | Python style ([ruff](pyproject.toml)), the three Dockerfiles, the shell scripts and [docker-compose.yml](docker-compose.yml) | CI |
-| 2. Unit tests | Runs the 57 quick tests in [tests/unit/](tests/unit/) | CI |
-| 3. Build | Builds the Airflow, data generator and Metabase setup images, and checks that all 4 pipelines load | CI |
-| 4. Full platform test | Starts every service, sends sales files, checks they reach the database and the dashboards, then switches the database off and on ([tests/integration/](tests/integration/)) | CI |
-| 5. Deploy | Publishes the images and installs the new version on a test server | CD |
+| 1. Lint | Python style ([ruff](pyproject.toml)), the three Dockerfiles, the shell scripts and [docker-compose.yml](docker-compose.yml) | [ci.yml](.github/workflows/ci.yml) |
+| 2. Unit tests | Runs the 57 quick tests in [tests/unit/](tests/unit/) | [ci.yml](.github/workflows/ci.yml) |
+| 3. Build | Builds the Airflow, data generator and Metabase setup images, and checks that all 4 pipelines load | [ci.yml](.github/workflows/ci.yml) |
+| 4. Full platform test | Starts every service, sends sales files, checks they reach the database and the dashboards, then switches the database off and on ([tests/integration/](tests/integration/)) | [ci.yml](.github/workflows/ci.yml) |
+| 5. Publish | Builds the 3 images from the exact version CI tested and publishes them to GitHub Packages | [cd.yml](.github/workflows/cd.yml) |
+| 6. Deploy | Installs the new version on the test server | [cd.yml](.github/workflows/cd.yml) |
 
-The later steps only start when the earlier ones pass, so broken code never gets deployed.
+CD only starts when CI has **passed** on the `main` branch, so broken code is never published or
+installed.
 
-**Where to see it:** open the repository on GitHub and click the **Actions** tab. Each upload shows
-one run, with a green tick when every step passes or a red cross on the step that failed. Click a
-step to read its log.
+**Where to see it:** open the repository on GitHub and click the **Actions** tab. On the left there
+are two workflows, **CI** and **CD**. Each upload shows one CI run, with a green tick when every step
+passes or a red cross on the step that failed. Click a step to read its log.
 
-**Steps 1 to 4 (CI) run on every upload, on every branch.** Step 5 (CD) runs only on the `main` branch
-and only once a test server is set up in GitHub (Settings → Environments → `test`, with the secrets
-`TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY` and `TEST_ENV_FILE`). On the `mini-data-platform` branch,
-step 5 is skipped on purpose, so nothing is published by accident.
+**On the `mini-data-platform` branch only CI runs.** CD runs on the `main` branch, after CI passes.
+Step 6 also needs a test server set up in GitHub (Settings → Environments → `test`, with the secrets
+`TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY` and `TEST_ENV_FILE`). Without a server it is skipped with a
+warning, so nothing is installed by accident.
 
-**The first run.** The first upload with the CI/CD file failed after 26 seconds. Lint (step 1) found a
+**The first run.** The first upload with the CI/CD file (then one file called `main.yml`, later split into `ci.yml` and `cd.yml`) failed after 26 seconds. Lint (step 1) found a
 real problem, Unit tests (step 2) passed, and the later steps did not start, which is exactly how the
 chain is meant to protect the project:
 
@@ -261,7 +271,7 @@ chain is meant to protect the project:
 
 The cause: the platform now refuses to start without a secret key for Airflow
 (`AIRFLOW_FERNET_KEY`), and the Lint step checked [docker-compose.yml](docker-compose.yml) without
-making one. The fix adds two lines to [main.yml](.github/workflows/main.yml) so Lint makes a key first,
+making one. The fix adds two lines to the Lint step (now in [ci.yml](.github/workflows/ci.yml)) so it makes a key first,
 just like the full platform test already did.
 
 ## 9. Problems I found and fixed
@@ -313,7 +323,8 @@ The first test email, before the switch to Mailpit:
 Click any folder or file to open it.
 
 - **[.github/workflows/](.github/workflows/)**: GitHub Actions
-  - [main.yml](.github/workflows/main.yml): CI/CD: lint, tests, image builds, deploy test
+  - [ci.yml](.github/workflows/ci.yml): CI: lint, tests, image builds, full platform test
+  - [cd.yml](.github/workflows/cd.yml): CD: publish the images, deploy to the test server
 - **[config/](config/)**: Docker setup for each service
   - **[airflow/](config/airflow/)**: Airflow image
     - [Dockerfile](config/airflow/Dockerfile): builds the Airflow image with our code
