@@ -79,6 +79,17 @@ def loaded(pg, file_keys, status="loaded") -> bool:
     return n == len(file_keys)
 
 
+# Read all the watermarks, but only once the daily totals watermark has moved past the start.
+# Gives back None (not ready yet) so wait_for keeps trying.
+def daily_totals_done(pg):
+    with pg.cursor() as cur:
+        cur.execute("SELECT name, value FROM analytics.etl_watermark")
+        wms = dict(cur.fetchall())
+    if wms.get("agg_daily_sales") and wms["agg_daily_sales"] >= STARTED:
+        return wms
+    return None
+
+
 # Ingestion
 def test_01_upload_raw_files(s3):
     try:
@@ -156,11 +167,10 @@ def test_05_replica_serves_reads_and_rejects_writes(pg):
 def test_06_watermarks_advance(s3, pg):
     state = read_json(s3, "_state/ingest_watermark.json")
     assert datetime.fromisoformat(state["watermark"]) >= STARTED.replace(microsecond=0)
-    with pg.cursor() as cur:
-        cur.execute("SELECT name, value FROM analytics.etl_watermark")
-        wms = dict(cur.fetchall())
+    # The daily totals are made by the step after loading, so on a slow machine they
+    # may not be ready yet. Wait for them instead of checking only once.
+    wms = wait_for(lambda: daily_totals_done(pg), "the daily totals watermark to move")
     assert {"sales_event_time", "agg_daily_sales"} <= wms.keys()
-    assert wms["agg_daily_sales"] >= STARTED
     # incremental aggregate stays exactly in sync with the facts
     assert scalar(
         pg,
