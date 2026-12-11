@@ -387,6 +387,12 @@ Step 6 also needs a test server set up in GitHub (Settings → Environments → 
 `TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY` and `TEST_ENV_FILE`). Without a server it is skipped with a
 warning, so nothing is installed by accident.
 
+**Current state:** all CI steps pass (run 5, in about 6 and a half minutes). The four failed runs
+before it, and how each was fixed, are explained in
+[REPORT.md, section 8](REPORT.md#8-automatic-checks-and-delivery-cicd).
+
+![CI run 5: every step passed](docs/images/ci_passing_run.png)
+
 ## Troubleshooting
 
 Common problems and how to fix them:

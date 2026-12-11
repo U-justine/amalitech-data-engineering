@@ -11,7 +11,8 @@ and starts with a single command.
 On the final test run it collected **5 sales files**, saved **4,221 clean sales records**, set aside
 **287 broken records**, and refused to load a file that was mostly wrong, sending an email to say so.
 It also kept working when I switched its database off, and caught up by itself when I switched it
-back on.
+back on. Every upload to GitHub is now checked automatically, and all the checks pass
+(see [section 8](#8-automatic-checks-and-delivery-cicd)).
 
 No coding knowledge is needed to read this report. Technical words are explained in
 [Words used in this report](#10-words-used-in-this-report). The README explains how to run it:
@@ -274,6 +275,25 @@ The cause: the platform now refuses to start without a secret key for Airflow
 making one. The fix adds two lines to the Lint step (now in [ci.yml](.github/workflows/ci.yml)) so it makes a key first,
 just like the full platform test already did.
 
+**Getting CI to pass.** After that fix, four more runs failed before the fifth one passed. Each
+failure stopped at a different, later place, which showed the fixes were working one by one:
+
+![CI run history: runs 1 to 4 failed, run 5 passed](docs/images/ci_run_history.png)
+
+| Run | Where it stopped | Why it failed | How I fixed it |
+|---|---|---|---|
+| CI #1 | Full platform test, at the start | The start-up scripts were saved from Windows without the "this file can be run" mark, so Linux refused to run them | Marked the scripts as runnable in Git ([scripts/wait_for_stack.sh](scripts/wait_for_stack.sh) and [config/postgres/](config/postgres/)) |
+| CI #2 | Full platform test, Airflow setup (`airflow-init`) | Airflow's one-time setup job stopped with an error | First guess: the databases said "ready" too early, so their health checks were made stricter in [docker-compose.yml](docker-compose.yml). That was a good change but not the cause |
+| CI #3 | Same place | The real cause: GitHub's machine runs programs as a different user number than my PC. The setup job skipped Airflow's own start script, which is the part that prepares an unknown user, so Airflow could not be found | The setup job now goes through Airflow's own start script ([docker-compose.yml](docker-compose.yml), service `airflow-init`) |
+| CI #4 | Full platform test, test 6 of 10 | The platform worked: 9 of the 10 checks passed. Test 6 looked for the daily totals a few seconds too early, because GitHub's machine is slower than my PC | Test 6 now waits until the daily totals are ready ([tests/integration/test_data_flow.py](tests/integration/test_data_flow.py)) |
+| CI #5 | Nowhere: **all steps passed** in 6 minutes 31 seconds | | |
+
+![CI run 5: Lint, Unit tests, the 3 builds and the full platform test all passed](docs/images/ci_passing_run.png)
+
+What this taught me: a project that works on my own computer can still fail on another one. The
+differences here were the file marks from Windows, the user number, and the speed of the machine.
+That is exactly why CI runs every check on a clean machine after every upload.
+
 ## 9. Problems I found and fixed
 
 | Problem | Why it happened | How I fixed it |
@@ -283,6 +303,9 @@ just like the full platform test already did.
 | The dashboard tool would not start | A known bug in Metabase v0.50.20 | Switched to the fixed version v0.50.20.3 in [docker-compose.yml](docker-compose.yml) |
 | The file storage tool could not be downloaded | MinIO stopped sharing its ready-made images in 2026 | Switched to Silo, a free copy of MinIO |
 | The first CI/CD run failed at Lint | The new required Airflow key was missing in the Lint step's settings | Lint now makes a key before checking [docker-compose.yml](docker-compose.yml) |
+| CI: Linux refused to run the start-up scripts | Files saved on Windows lose the "can be run" mark | Marked them as runnable in Git |
+| CI: Airflow setup failed on GitHub | GitHub runs programs as a different user, and the setup job skipped the step that handles that | The setup job uses Airflow's own start script ([docker-compose.yml](docker-compose.yml)) |
+| CI: one test failed on GitHub only | The test checked the daily totals before they were ready on the slower machine | The test now waits for them ([test_data_flow.py](tests/integration/test_data_flow.py)) |
 | A personal email address in alerts and screenshots | Gmail was used for the first tests | Switched to the Mailpit test mailbox and covered the address in the screenshots |
 
 The alerts found the first problem on their own. These came from the early Gmail test (the address
@@ -398,6 +421,18 @@ Click any folder or file to open it.
 - [REPORT.md](REPORT.md): project report with screenshots
 
 ## 12. Next improvements
+
+The next steps for CI/CD, in order:
+
+- **Turn on CD (steps 5 and 6).** Today only CI runs, because CD starts only after CI passes on the
+  `main` branch, and [cd.yml](.github/workflows/cd.yml) lives only on this lab's branch. Either
+  merge the lab into `main`, or let [ci.yml](.github/workflows/ci.yml) start CD straight after it
+  passes on this branch. Then step 5 publishes the 3 images to the repository's **Packages** page.
+- **Add a test server for step 6.** Step 6 needs a real server and four secrets in GitHub
+  (`TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY`, `TEST_ENV_FILE`). Until then it is skipped with a warning.
+- **Make CI faster.** Save the built images between runs so each run takes less than 6 minutes.
+
+Other improvements:
 
 - **Faster pickup:** start the pipeline the moment a file arrives, instead of every 5 minutes.
 - **Second chance for held-back files:** a simple way to load a quarantined file once someone
