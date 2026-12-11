@@ -253,6 +253,17 @@ and only once a test server is set up in GitHub (Settings → Environments → `
 `TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY` and `TEST_ENV_FILE`). On the `mini-data-platform` branch,
 step 5 is skipped on purpose, so nothing is published by accident.
 
+**The first run.** The first upload with the CI/CD file failed after 26 seconds. Lint (step 1) found a
+real problem, Unit tests (step 2) passed, and the later steps did not start, which is exactly how the
+chain is meant to protect the project:
+
+![First CI/CD run on GitHub: Lint failed, Unit tests passed](docs/images/ci_first_run.png)
+
+The cause: the platform now refuses to start without a secret key for Airflow
+(`AIRFLOW_FERNET_KEY`), and the Lint step checked [docker-compose.yml](docker-compose.yml) without
+making one. The fix adds two lines to [main.yml](.github/workflows/main.yml) so Lint makes a key first,
+just like the full platform test already did.
+
 ## 9. Problems I found and fixed
 
 | Problem | Why it happened | How I fixed it |
@@ -261,6 +272,7 @@ step 5 is skipped on purpose, so nothing is published by accident.
 | Too many alert emails | Every check sent its own email, and some problems were reported twice | One email per health check ([platform_health_dag.py](dags/platform_health_dag.py)); the repeated check was removed |
 | The dashboard tool would not start | A known bug in Metabase v0.50.20 | Switched to the fixed version v0.50.20.3 in [docker-compose.yml](docker-compose.yml) |
 | The file storage tool could not be downloaded | MinIO stopped sharing its ready-made images in 2026 | Switched to Silo, a free copy of MinIO |
+| The first CI/CD run failed at Lint | The new required Airflow key was missing in the Lint step's settings | Lint now makes a key before checking [docker-compose.yml](docker-compose.yml) |
 | A personal email address in alerts and screenshots | Gmail was used for the first tests | Switched to the Mailpit test mailbox and covered the address in the screenshots |
 
 The alerts found the first problem on their own. These came from the early Gmail test (the address
