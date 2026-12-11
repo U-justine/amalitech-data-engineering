@@ -62,7 +62,9 @@ services:
       - ./config/postgres/meta-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       <<: *pg-healthcheck
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER} -d postgres"]
+      # -h 127.0.0.1: only "healthy" once the database accepts network connections,
+      # which is after its first-start setup has finished
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_SUPERUSER} -d postgres"]
     networks: [data-platform]
 
   # Main sales database. Airflow saves the clean data here.
@@ -97,7 +99,7 @@ services:
       - "${WAREHOUSE_PRIMARY_HOST_PORT:-5432}:5432"
     healthcheck:
       <<: *pg-healthcheck
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER} -d ${WAREHOUSE_DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_SUPERUSER} -d ${WAREHOUSE_DB_NAME}"]
     networks: [data-platform]
 
   # Live copy of the sales database. Metabase reads from here.
@@ -117,7 +119,7 @@ services:
       - "${WAREHOUSE_REPLICA_HOST_PORT:-5433}:5432"
     healthcheck:
       <<: *pg-healthcheck
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER} -d ${WAREHOUSE_DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_SUPERUSER} -d ${WAREHOUSE_DB_NAME}"]
       start_period: 30s
     depends_on:
       warehouse-primary:
