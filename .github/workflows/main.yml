@@ -1,11 +1,16 @@
+# CI/CD for the Mini Data Platform.
+# CI: every upload is checked (style, tests, images, the whole platform).
+# CD: on the main branch, the new version is installed on a test server.
 name: CI/CD
 
+# Run on every upload, on every pull request, and by hand from the Actions tab
 on:
   push:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
 
+# A new upload cancels the older run of the same branch
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -18,7 +23,7 @@ permissions:
   contents: read
 
 jobs:
-  # CI 1: static checks – Python, Dockerfiles, shell, compose, workflow
+  # Step 1: check the code style, the Dockerfiles, the shell scripts and docker-compose.yml
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -35,29 +40,32 @@ jobs:
           ruff check .
           ruff format --check .
 
-      - name: Hadolint – Airflow image
+      - name: Check the Airflow Dockerfile
         uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: config/airflow/Dockerfile
-      - name: Hadolint – data generator image
+      - name: Check the data generator Dockerfile
         uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: data_generator/Dockerfile
-      - name: Hadolint – Metabase setup image
+      - name: Check the Metabase setup Dockerfile
         uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: config/metabase/Dockerfile
 
-      - name: ShellCheck
+      - name: Check the shell scripts
         run: shellcheck config/postgres/*/*.sh scripts/*.sh
 
+      # docker-compose.yml needs a .env file with an Airflow key, so make one first
       - name: Validate docker-compose.yml
         run: |
           cp .env.example .env
+          key=$(python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          sed -i "s|^AIRFLOW_FERNET_KEY=.*|AIRFLOW_FERNET_KEY=$key|" .env
           docker compose config --quiet
           docker compose --profile generator --profile setup config --quiet
 
-  # CI 2: unit tests (transform logic, generator) – fast, no containers
+  # Step 2: run the quick tests (no Docker needed)
   unit-tests:
     name: Unit tests
     runs-on: ubuntu-latest
@@ -71,8 +79,8 @@ jobs:
       - run: pip install -r tests/requirements.txt
       - run: pytest tests/unit -v
 
-  # CI 3: build every custom image; check DAGs parse inside the real Airflow
-  # image; push to GHCR on main so the CD job can deploy exactly these images.
+  # Step 3: build our 3 Docker images and check that the 4 pipelines load.
+  # On the main branch the images are also published, so step 5 can install them.
   build:
     name: Build ${{ matrix.service }}
     runs-on: ubuntu-latest
@@ -135,9 +143,8 @@ jobs:
           assert set(bag.dag_ids) == {'sales_ingest', 'sales_load', 'platform_health', 'daily_report'}, bag.dag_ids
           print('DAGs OK:', bag.dag_ids)"
 
-  # Data-flow validation: spin up the whole platform and push data through
-  # MinIO -> Airflow -> PostgreSQL (primary -> replica) -> Metabase (API),
-  # then take the primary offline and prove nothing is lost.
+  # Step 4: start the whole platform, send sales files through it,
+  # check the dashboards, then switch the database off and on.
   integration-tests:
     name: Data flow integration test
     runs-on: ubuntu-latest
@@ -169,7 +176,7 @@ jobs:
       - name: Smoke-test the data generator container
         run: docker compose --profile generator run --rm data-generator --files 1 --rows 100 --seed 1
 
-      - name: "MinIO → Airflow → PostgreSQL primary → replica (+ watermarks, anomalies, health)"
+      - name: "Data flow: MinIO, Airflow, database, copy (watermarks, checks, health)"
         env:
           RUN_INTEGRATION: "1"
         run: pytest tests/integration -v -m "not metabase and not outage"
@@ -177,12 +184,12 @@ jobs:
       - name: Provision Metabase and verify every question runs
         run: docker compose --profile setup run --rm metabase-setup --verify
 
-      - name: "PostgreSQL replica → Metabase (API check)"
+      - name: "Dashboards read the database copy"
         env:
           RUN_INTEGRATION: "1"
         run: pytest tests/integration -v -m metabase
 
-      - name: "Chaos: warehouse primary offline → buffer → recover"
+      - name: "Database switched off, data waits, then loads"
         env:
           RUN_INTEGRATION: "1"
         run: pytest tests/integration -v -m outage
@@ -197,10 +204,10 @@ jobs:
         if: always()
         run: docker compose down -v --remove-orphans
 
-  # CD: deploy the freshly built images to the test environment (main only).
-  # Configure a GitHub Environment called "test" with secrets:
-  #   TEST_HOST, TEST_USER, TEST_SSH_KEY, TEST_ENV_FILE (full .env contents)
-  # and optionally TEST_PATH (default ~/mini-data-platform).
+  # Step 5 (CD): install the new version on a test server. Only on the main branch.
+  # Needs a GitHub environment called "test" with these secrets:
+  # TEST_HOST, TEST_USER, TEST_SSH_KEY and TEST_ENV_FILE (the whole .env file).
+  # TEST_PATH is optional (default ~/mini-data-platform).
   deploy-test:
     name: Deploy to test environment
     runs-on: ubuntu-latest
@@ -220,7 +227,7 @@ jobs:
         id: guard
         run: |
           if [ -z "$TEST_HOST" ]; then
-            echo "::warning::TEST_HOST secret not set – skipping deployment."
+            echo "::warning::TEST_HOST secret not set, skipping deployment."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
