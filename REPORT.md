@@ -235,12 +235,12 @@ flowchart LR
         T[2. Unit tests<br/>57 quick tests] --> I
         B --> I[4. Full platform test<br/>data flow + outage]
     end
-    subgraph CD [CD: cd.yml, main branch only]
+    subgraph CD [CD: cd.yml, after CI passes]
         P[5. Publish<br/>images to GitHub] --> D[6. Deploy<br/>to test server]
     end
     U[Code uploaded<br/>to GitHub] --> L
     U --> T
-    I -->|all passed on main| P
+    I -->|all passed| P
 ```
 
 | Step | What it checks or does | File |
@@ -252,15 +252,17 @@ flowchart LR
 | 5. Publish | Builds the 3 images from the exact version CI tested and publishes them to GitHub Packages | [cd.yml](.github/workflows/cd.yml) |
 | 6. Deploy | Installs the new version on the test server | [cd.yml](.github/workflows/cd.yml) |
 
-CD only starts when CI has **passed** on the `main` branch, so broken code is never published or
-installed.
+CD only starts when every CI step has **passed**, so broken code is never published or installed.
+The last job of [ci.yml](.github/workflows/ci.yml) starts [cd.yml](.github/workflows/cd.yml), so
+CD runs on every branch, including `mini-data-platform`. Pull requests only run the checks.
 
 **Where to see it:** open the repository on GitHub and click the **Actions** tab. On the left there
 are two workflows, **CI** and **CD**. Each upload shows one CI run, with a green tick when every step
-passes or a red cross on the step that failed. Click a step to read its log.
+passes or a red cross on the step that failed. Click a step to read its log. The CD steps appear at
+the end of the same run, as **CD / Publish ...** and **CD / Deploy to test environment**. The
+published images are on the repository's main page, under **Packages**.
 
-**On the `mini-data-platform` branch only CI runs.** CD runs on the `main` branch, after CI passes.
-Step 6 also needs a test server set up in GitHub (Settings → Environments → `test`, with the secrets
+**Step 6 (Deploy)** also needs a test server set up in GitHub (Settings → Environments → `test`, with the secrets
 `TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY` and `TEST_ENV_FILE`). Without a server it is skipped with a
 warning, so nothing is installed by accident.
 
@@ -424,10 +426,10 @@ Click any folder or file to open it.
 
 The next steps for CI/CD, in order:
 
-- **Turn on CD (steps 5 and 6).** Today only CI runs, because CD starts only after CI passes on the
-  `main` branch, and [cd.yml](.github/workflows/cd.yml) lives only on this lab's branch. Either
-  merge the lab into `main`, or let [ci.yml](.github/workflows/ci.yml) start CD straight after it
-  passes on this branch. Then step 5 publishes the 3 images to the repository's **Packages** page.
+- **Check CD (steps 5 and 6).** CD used to start only after CI passed on the `main` branch, and
+  [cd.yml](.github/workflows/cd.yml) lives only on this lab's branch, so it never ran. Now
+  [ci.yml](.github/workflows/ci.yml) starts CD straight after every check passes. The next step is
+  to confirm that the 3 images appear under **Packages** on GitHub.
 - **Add a test server for step 6.** Step 6 needs a real server and four secrets in GitHub
   (`TEST_HOST`, `TEST_USER`, `TEST_SSH_KEY`, `TEST_ENV_FILE`). Until then it is skipped with a warning.
 - **Make CI faster.** Save the built images between runs so each run takes less than 6 minutes.

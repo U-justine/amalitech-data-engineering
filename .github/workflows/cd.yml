@@ -1,19 +1,14 @@
 # CD for the Mini Data Platform: publishes and installs a version that passed CI.
-# It starts by itself when CI finishes on the main branch, and only if CI passed.
+# ci.yml starts this file as its last job, only after every check passed, on any branch.
+# It can also be started by hand from the Actions tab.
 # Step 1 publishes the 3 Docker images, step 2 installs them on the test server.
 name: CD
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
+  # Started by ci.yml after all checks pass
+  workflow_call:
+  # Started by hand from the Actions tab
   workflow_dispatch:
-
-# Only one deployment at a time
-concurrency:
-  group: cd
-  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -26,7 +21,6 @@ jobs:
   publish:
     name: Publish ${{ matrix.service }}
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     permissions:
       contents: read
       packages: write
@@ -46,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
 
       - name: Image name
         id: img
@@ -70,7 +64,7 @@ jobs:
           file: ${{ matrix.dockerfile }}
           push: true
           tags: |
-            ${{ steps.img.outputs.name }}:${{ github.event.workflow_run.head_sha || github.sha }}
+            ${{ steps.img.outputs.name }}:${{ github.sha }}
             ${{ steps.img.outputs.name }}:latest
           cache-from: type=gha,scope=${{ matrix.service }}
 
@@ -83,6 +77,10 @@ jobs:
     name: Deploy to test environment
     runs-on: ubuntu-latest
     needs: [publish]
+    # Only one deployment at a time
+    concurrency:
+      group: deploy-test
+      cancel-in-progress: false
     environment:
       name: test
     permissions:
@@ -93,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
 
       - name: Check deployment target is configured
         id: guard
@@ -114,7 +112,7 @@ jobs:
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           {
             echo "REGISTRY=${REGISTRY}/${owner}"
-            echo "IMAGE_TAG=${{ github.event.workflow_run.head_sha || github.sha }}"
+            echo "IMAGE_TAG=${{ github.sha }}"
           } >> bundle/.env
 
       - name: Copy files to test host

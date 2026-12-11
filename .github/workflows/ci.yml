@@ -1,6 +1,6 @@
 # CI for the Mini Data Platform: checks every upload.
 # Step 1 lint, step 2 quick tests, step 3 build the images, step 4 run the whole platform.
-# When all of this passes on the main branch, cd.yml starts by itself.
+# When all of this passes after an upload, the last job starts cd.yml (publish and install).
 name: CI
 
 # Run on every upload, on every pull request, and by hand from the Actions tab
@@ -192,3 +192,15 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down -v --remove-orphans
+
+  # Step 5 and 6: when every check above passed after an upload, start CD (cd.yml).
+  # Pull requests only run the checks, they never publish.
+  cd:
+    name: CD
+    needs: [integration-tests]
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/cd.yml
+    secrets: inherit
